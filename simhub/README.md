@@ -13,11 +13,14 @@ pathLateral, 횡속도, 블루 플래그, 섹터 플래그, FCY 피트 오픈 �
 정규화 계층에는 없기 때문 — 즉 포팅해도 기능 손실이 없다. 다른 게임으로
 넓힐 때만 SimHub 정규화 데이터를 소스로 추가한다.
 
-### 텔레메트리 원천 (LMU 내장 메모리 우선, rF2 DLL 대체)
+### 텔레메트리 원천 (iRacing · LMU 내장 메모리 · rF2 DLL)
 
 `Core/Telemetry/TelemetrySource.cs`가 매 틱 원천을 고른다 (플러그인 Tick이 쓰는
 `Poll()`/`Connected`는 예전 리더와 같은 모양):
 
+0. **iRacing SDK 공유 메모리 `Local\IRSDKMemMapFileName`** — `IRacingReader`(+ `IRacingSdk`,
+   `IRacingSessionInfo`). 값이 들어오는 중이면 이것만 쓰고 LMU 경로는 건드리지 않는다 (두 게임이 같이
+   돌지 않는다). 설치할 것 없음. 자세한 규약과 값 매핑은 아래 [iRacing](#iracing) 절.
 1. **LMU 내장 공유 메모리 `LMU_Data`** (LMU 1.2+, 게임 설정 Settings → Gameplay → Enable Plugins +
    재시작) — `LmuNativeReader` + `LmuNativeLayout`. 쓸 만하면(열림·gameVersion > 0·차량 수
    범위·값 검증·5초 안 갱신) 이것. rF2 DLL이 이번 실행에서 살아 있으면(스코어링 버전이 움직임)
@@ -34,7 +37,43 @@ pathLateral, 횡속도, 블루 플래그, 섹터 플래그, FCY 피트 오픈 �
 [docs/DATA_SOURCES.md](../docs/DATA_SOURCES.md#lmu-내장-공유-메모리-lmu_data), 기계가 읽는 명세는
 [docs/lmu_native_layout.json](../docs/lmu_native_layout.json).
 원천이 바뀔 때마다 로그에 `텔레메트리 소스: …` 한 줄, 설정 화면 상태 램프 아래에
-"데이터: LMU 내장 공유 메모리 / rF2 공유 메모리 플러그인 (DLL)"이 나온다.
+"데이터: iRacing SDK 공유 메모리 / LMU 내장 공유 메모리 / rF2 공유 메모리 플러그인 (DLL)"이 나온다.
+
+### iRacing
+
+`IRacingReader`가 SDK 매핑(헤더 · 변수 표 · 세션 정보 YAML · 값 줄 버퍼 3~4개, `irsdk_defines.h`
+IRSDK_VER 2)을 읽어 같은 `Snapshot`으로 바꾼다 — 분석기는 대부분 그대로 돈다.
+
+- **읽기**: tickCount가 가장 큰 버퍼를 복사한 뒤 tickCount를 다시 읽어 바뀌었으면 다시(찢긴 읽기).
+  변수는 이름으로 찾아서 게임 버전에 없는 변수는 그 값만 모름(로그에 한 번). 세션 정보는
+  `sessionInfoUpdate`가 바뀔 때만 다시 해석(`IRYaml` — 게임이 내는 형태만 읽는 작은 파서).
+  연결 비트가 꺼지면 Idle, 5초 넘게 tick이 그대로면 Stale, 10초 넘게 Idle이면 핸들을 놓는다.
+- **세션·깃발 → rF2 값**: 세션 상태 GetInCar·Warmup(레이스) → 페이즈 2, ParadeLaps → 3, Racing → 5
+  (코션 6, 적기 7, 스탠딩 출발 신호 4), Checkered·CoolDown → 8. 코션 중 `PitsOpen` → 옐로 상태
+  2(닫힘)/4(열림) — 레이스 스타트·코션·피트 오픈·리스타트 그린·체커 로직을 그대로 쓴다. 세션 종류 →
+  mSession(연습 1, 퀄리 5, 웜업 9, 레이스 10). 종료 시각 = `SessionTime + SessionTimeRemain`.
+- **차량**: 페이스카(`CarIsPaceCar`)·관전자 제외. 클래스 = `CarClassShortName`(없으면 `Class <번호>` —
+  차 이름으로 하면 같은 클래스의 다른 차가 다른 클래스로 보인다). 앞차와의 시간 차 = `CarIdxF2Time`
+  차이. 리더가 만드는 값: 랩 시작 시각(라인 통과 틱에서 LapDistPct × 직전 랩으로 보정), 피트 횟수(피트
+  로드 진입 엣지), 피니시(체커 게시 뒤 각자 첫 라인 통과 — 체커를 본 틱의 1위와 그 틱에 넘은 차는 바로).
+  플레이어 블랙 깃발 → 미소화 페널티 1, 실격 → 피니시 상태 3.
+- **없는 값**: 덴트·충격·휠·공기압·타이어 온도/마모(피트에서만 갱신)·브레이크 온도·월드 좌표·횡위치 —
+  그 값으로 판단하는 콜(충격 점검, 펑처, 얼라인, 윙, 타이어, 브레이크)은 조용히 쉰다.
+- **iRacing에서만 다른 판단** (`SessionInfo.Sim == "iracing"`, LMU 동작·파이썬 대조는 그대로):
+  - 좌우 — `CarLeftRight`(`PlayerInfo.HasSpotter`, 왼쪽/오른쪽 대수). 신호의 대수만큼 트랙 거리
+    12m 안의 가장 가까운 차를 나란히로 보고, 한쪽만이면 그 쪽, 양쪽이면 "양쪽" 콜 하나(스타트 구간
+    밖에서도). 신호가 비면 랩 진행률로 겹쳐 보여도 나란히가 아니다. 스타트 스포터 구간은 신호를 그대로.
+  - 클래스 서열 — 계열을 모르는 클래스(GTP·GT4·TCR …)는 관측 베스트 랩, 아직 없으면 세션 정보의
+    클래스 예상 랩(`CarClassEstLapTime`)으로 (`VehicleClass.PaceWithEstimates`).
+  - 깃발 — 코션은 FCY 속도를 말하지 않는 `caution_start`, 피트 오픈은 `caution_pits_open`, 로컬 옐로
+    (섹터 번호 없음, 60초 재무장) `local_yellow`, 미트볼 `repair_flag`, 원 랩 투 그린 `one_to_green`.
+  - 엔진 — 고정 온도 임계값 대신 차 자체 경고등(`EngineWarnings` 수온·유온).
+- **설정 "좌우 콜"**(`SpotterCalls`, 모든 게임) — 끄면 옆 차·쓰리 와이드·비었음 콜을 내지 않는다
+  (iRacing 기본 스포터를 쓸 때). 뒤에서 오는 빠른 차·백마커·추월 완료 콜은 그대로.
+- **검증**: `--iracing-selftest`가 가짜 SDK 메모리를 틱마다 써 넣고 리더 → 엔진(가상 시계) → 수락 콜을
+  끝에서 끝으로 본다 (`verify/replay-check.sh`). 값의 실제 의미(예: F2Time)는 SDK 문서 기준이라
+  실제 주행 녹화로 다시 확인해야 한다 — 설정 **세션 녹화**가 DLL 옆 `teamradio56_recordings`에
+  `.jsonl.gz`(리플레이 러너 형식 + iRacing 원시 값 `raw`)와 세션 정보 `.session.yaml`을 남긴다.
 
 ## 구조
 
@@ -468,13 +507,13 @@ teamradio56 체크. (안 뜨면 SimHub → Settings → Plugins에서 수동 활
 | 섹션 | 내용 |
 |---|---|
 | (맨 위) | 화면 언어(한국어/English), 버전(플러그인 소개는 제목의 ⓘ 툴팁), 업데이트·음성 팩 안내 배너 — 음성 팩이 없으면 빨간 "[음성 팩 업데이트]를 누르세요" |
-| 상태 | 연결 램프, 데이터 원천 줄(LMU 내장 공유 메모리 / rF2 DLL, 대기 중이면 Enable Plugins·DLL 안내, 내장 메모리 값 검증 실패 경고), 현재 트랙/순위/랩/연료/속도, 최근 무전 5건(말하지 않은 콜은 `(무음)`), [테스트 발화](결과는 버튼 아래) [로그 열기] [설정 파일 열기] |
+| 상태 | 연결 램프(LMU / iRacing), 데이터 원천 줄(iRacing / LMU 내장 공유 메모리 / rF2 DLL, 대기 중이면 Enable Plugins·DLL·iRacing 안내, 내장 메모리 값 검증 실패 경고), 현재 트랙/순위/랩/연료/속도, 최근 무전 5건(말하지 않은 콜은 `(무음)`), [테스트 발화](결과는 버튼 아래) [로그 열기] [설정 파일 열기] |
 | 엔진 | 내장 엔진 상태 — 효과본 수(음성 팩 폴더 경로는 상태 줄의 ⓘ 툴팁), 설치된 팩(또는 없음/설치 미완료와 [음성 팩 업데이트] 안내), 자막으로만 낸 콜 수, 팩에 없는 멘트 수. 음성 팩 폴더(비우면 자동 탐색), [엔진 재시작](엔진이 아직 안 읽은 설정 변경이 있으면 옆에 "설정이 바뀌었습니다" 안내) |
 | 음성 | 출력 on/off (끄면 자막·최근 무전에만) — 목소리는 kokoro 음성 팩 하나뿐, 볼륨은 Windows 믹서로 |
 | 수다스러움 | quiet / normal / chatty 프리셋 (긴급 콜은 항상 나감) |
-| 트래픽 | 나란히 판정 거리, 스타트 스포터 모드 길이, 좌우 반전, 레이스에서만 |
+| 트래픽 | 나란히 판정 거리, 스타트 스포터 모드 길이, 좌우 반전, 레이스에서만, 좌우 콜 |
 | HUD 대체 | 매 랩 랩타임, N랩마다 상황 리포트 (0이면 슬라이더 값이 "끔") |
-| 동작 | 주행 중에만 발화 |
+| 동작 | 주행 중에만 발화, 세션 녹화 (DLL 옆 `teamradio56_recordings`) |
 | 업데이트 | 현재/최신 버전, 음성 팩, [업데이트 확인] [플러그인 업데이트] [음성 팩 업데이트] [취소] [릴리스 페이지], 시작 시 확인 |
 
 바꾸는 즉시 `teamradio56.settings.txt`(DLL 옆)에 저장된다. 엔진에 반영하려면 [엔진 재시작] — 엔진이

@@ -1005,10 +1005,14 @@ namespace TeamRadio56.Core.Logic
 
             double water = p.WaterTemp;
             double oil = p.OilTemp;
-            if (p.Overheating || water >= _waterWarn || oil >= _oilWarn)
+            // iRacing은 차마다 정상 온도가 달라 고정 임계값 대신 차 자체의 경고등만 본다
+            bool iracing = Sims.IsIRacing(snap);
+            bool waterHot = iracing ? p.WaterWarning : water >= _waterWarn;
+            bool oilHot = iracing ? p.OilWarning : oil >= _oilWarn;
+            if (p.Overheating || waterHot || oilHot)
             {
-                string what = Messages.Get(water >= _waterWarn ? "engine_what_water"
-                    : oil >= _oilWarn ? "engine_what_oil" : "engine_what_engine");
+                string what = Messages.Get(waterHot ? "engine_what_water"
+                    : oilHot ? "engine_what_oil" : "engine_what_engine");
                 var ev = new RadioEvent
                 {
                     Type = EventTypes.EngineWarning,

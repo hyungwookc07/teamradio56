@@ -58,6 +58,10 @@ namespace TeamRadio56.Core.Logic
         public const string EngineWarning = "engine_warning";
         public const string BrakeWarning = "brake_warning";
         public const string FuelSave = "fuel_save";
+        // iRacing 전용 — 섹터 번호 없는 로컬 옐로, 미트볼(수리 필수), 리스타트 한 랩 전
+        public const string LocalYellow = "local_yellow";
+        public const string RepairFlag = "repair_flag";
+        public const string OneToGreen = "one_to_green";
     }
 
     /// <summary>events.py의 Event. C# 예약어/충돌을 피해 RadioEvent.</summary>
@@ -137,6 +141,10 @@ namespace TeamRadio56.Core.Logic
                 { EventTypes.EngineWarning, "engine_warning" },
                 { EventTypes.BrakeWarning, "engine_warning" },
                 { EventTypes.FuelSave, "fuel_save" },
+                { EventTypes.LocalYellow, "sector_yellow" },
+                { EventTypes.RepairFlag, "repair_flag" },
+                // 그린 콜과 키를 나눈다 — 원 랩 투 그린 몇십 초 뒤의 리스타트 그린이 막히지 않게
+                { EventTypes.OneToGreen, "one_to_green" },
             };
 
         private static readonly Stopwatch Clock = Stopwatch.StartNew();
@@ -347,6 +355,8 @@ namespace TeamRadio56.Core.Logic
                 { "pit_limiter", 15 },
                 { "engine_warning", 240 },
                 { "fuel_save", 180 },
+                { "repair_flag", 60 },
+                { "one_to_green", 60 },
                 { "default", 60 },
             };
             if (Math.Abs(scale - 1.0) < 1e-9)

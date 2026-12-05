@@ -19,6 +19,8 @@ namespace TeamRadio56.Core.Telemetry
         LmuNative,
         /// <summary>rF2 Shared Memory Map Plugin (rFactor2SharedMemoryMapPlugin64.dll).</summary>
         Rf2Plugin,
+        /// <summary>iRacing SDK 공유 메모리 (IRSDKMemMapFileName) — 설치할 것 없음.</summary>
+        IRacing,
     }
 
     /// <summary>
@@ -51,6 +53,7 @@ namespace TeamRadio56.Core.Telemetry
     {
         private readonly LmuNativeReader _native;
         private readonly ISnapshotSource _rf2;
+        private readonly IRacingReader _iracing;
         private readonly Action<string> _info;
         private readonly Action<string> _warn;
 
@@ -74,9 +77,20 @@ namespace TeamRadio56.Core.Telemetry
 
         public TelemetrySource(LmuNativeReader native, ISnapshotSource rf2,
                                Action<string> info, Action<string> warn)
+            : this(native, rf2, null, info, warn)
+        {
+        }
+
+        /// <param name="iracing">
+        /// iRacing 리더 (없으면 null) — 연결돼 있으면 LMU 경로보다 먼저 쓴다. 두 게임이 같이 도는 일은
+        /// 없으니 우선순위는 "지금 값이 들어오는 쪽"이라는 뜻일 뿐이다.
+        /// </param>
+        public TelemetrySource(LmuNativeReader native, ISnapshotSource rf2, IRacingReader iracing,
+                               Action<string> info, Action<string> warn)
         {
             _native = native;
             _rf2 = rf2;
+            _iracing = iracing;
             _info = info ?? (_ => { });
             _warn = warn ?? (_ => { });
             NativeEnabled = native != null;
@@ -89,7 +103,7 @@ namespace TeamRadio56.Core.Telemetry
             // 보충은 DLL이 이번 실행에서 살아 있을 때만 (멈춘·지난 실행의 Extended를 쓰지 않는다)
             var native = new LmuNativeReader(
                 new MappedLmuMemory(LmuNativeLayout.MappingName), null, rf2.TryReadLiveExtended);
-            return new TelemetrySource(native, rf2, info, warn);
+            return new TelemetrySource(native, rf2, IRacingReader.CreateDefault(info), info, warn);
         }
 
         /// <summary>false면 내장 메모리를 보지 않는다 (레이아웃 자체 검사 실패 시).</summary>
@@ -137,6 +151,9 @@ namespace TeamRadio56.Core.Telemetry
 
         public LmuNativeReader Native { get { return _native; } }
 
+        /// <summary>iRacing 리더 (없으면 null) — 녹화·진단용.</summary>
+        public IRacingReader IRacing { get { return _iracing; } }
+
         /// <summary>
         /// LMU_Data 매핑은 있는데 아직/더 이상 쓸 수 없다 (메뉴·로딩·일시정지·잠깐 이상한 프레임) —
         /// 설정 화면이 "Enable Plugins를 켜라" 대신 "세션에 들어가면 연결" 안내를 고르는 데 쓴다.
@@ -160,6 +177,8 @@ namespace TeamRadio56.Core.Telemetry
             warn = false;
             switch (Active)
             {
+                case TelemetrySourceKind.IRacing:
+                    return new[] { "src_iracing" };
                 case TelemetrySourceKind.LmuNative:
                     return new[] { GapFill ? "src_native_gapfill" : "src_native" };
                 case TelemetrySourceKind.Rf2Plugin:
@@ -175,12 +194,41 @@ namespace TeamRadio56.Core.Telemetry
                         warn = true;
                         return new[] { "src_native_rejected", "src_native_rejected_nodll" };
                     }
-                    return new[] { NativeMappingPresent ? "src_native_idle" : "src_waiting" };
+                    if (_iracing != null && _iracing.State == IRacingState.Invalid)
+                    {
+                        warn = true;
+                        return new[] { "src_iracing_invalid" };
+                    }
+                    if (_iracing != null && _iracing.State != IRacingState.Absent)
+                        return new[] { "src_iracing_idle" };      // iRacing은 떠 있다 — LMU 안내는 소음
+                    if (NativeMappingPresent)
+                        return new[] { "src_native_idle" };
+                    return _iracing != null
+                        ? new[] { "src_waiting", "src_waiting_iracing" }
+                        : new[] { "src_waiting" };
             }
         }
 
         public Snapshot Poll()
         {
+            // iRacing이 값을 내는 중이면 그것만 — LMU 경로는 건드리지 않는다 (두 게임이 같이 돌지 않는다)
+            if (_iracing != null)
+            {
+                Snapshot ir = _iracing.Poll();
+                if (_iracing.Connected)
+                {
+                    if (Active != TelemetrySourceKind.IRacing)
+                    {
+                        Active = TelemetrySourceKind.IRacing;
+                        _info("텔레메트리 소스: iRacing SDK 공유 메모리 (" + IRacingLayout.MappingName + ")");
+                    }
+                    GapFill = false;
+                    Connected = true;
+                    _crossCheckPolls = 0;
+                    return ir;
+                }
+            }
+
             Snapshot snap = null;
             TelemetrySourceKind next = TelemetrySourceKind.None;
             var tracker = _rf2 as IVersionTracker;
@@ -373,6 +421,8 @@ namespace TeamRadio56.Core.Telemetry
         {
             if (_native != null)
                 _native.Dispose();
+            if (_iracing != null)
+                _iracing.Dispose();
             _rf2.Dispose();
         }
     }

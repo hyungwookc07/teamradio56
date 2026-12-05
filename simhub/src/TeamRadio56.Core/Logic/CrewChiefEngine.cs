@@ -41,11 +41,13 @@ namespace TeamRadio56.Core.Logic
         /// <summary>설정 화면에 보여줄 한 줄 상태.</summary>
         public string StatusText { get; private set; } = "대기 중";
 
+        /// <param name="clock">버스 시계 (초) — 없으면 실시간. 셀프테스트가 가상 시계를 넣는다.</param>
         public CrewChiefEngine(EngineSettings cfg,
-                               bool laptimeEveryLap = false, int statusEveryLaps = 0)
+                               bool laptimeEveryLap = false, int statusEveryLaps = 0,
+                               Func<double> clock = null)
         {
             _cfg = cfg ?? new EngineSettings();
-            Bus = new EventBus(Cooldowns.Default(_cfg.CooldownScale));
+            Bus = new EventBus(Cooldowns.Default(_cfg.CooldownScale), clock);
             _traffic = new TrafficAnalyzer(_cfg.Traffic);
             _briefer.StartSpotterSec = _cfg.Traffic.StartSpotterSec;
             _reporter = new StatusReporter(laptimeEveryLap, statusEveryLaps);
@@ -79,7 +81,7 @@ namespace TeamRadio56.Core.Logic
                     ResetSession("게임 연결 끊김");
                     _wasInSession = false;
                 }
-                StatusText = "게임 대기 중 — LMU 실행 + 공유 메모리 플러그인 활성화 필요";
+                StatusText = "게임 대기 중 — LMU 또는 iRacing 세션에 들어가면 연결";
                 return;
             }
 

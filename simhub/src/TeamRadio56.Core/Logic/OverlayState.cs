@@ -77,6 +77,16 @@ namespace TeamRadio56.Core.Logic
             GapAheadSec = gapAhead;
             GapBehindSec = gapBehind;
 
+            // 게임이 좌우 점유를 직접 주면(iRacing) 그대로 — 상대 횡위치가 없어 아래 계산은 못 쓴다
+            PlayerInfo pl = snap.Player;
+            bool gameSpot = pl != null && pl.HasSpotter;
+            if (gameSpot)
+            {
+                bool l = pl.CarsLeft > 0, r = pl.CarsRight > 0;
+                SpotterLeft = sideInvert ? r : l;
+                SpotterRight = sideInvert ? l : r;
+            }
+
             var alive = new HashSet<int>();
             foreach (VehicleInfo v in snap.Vehicles)
             {
@@ -100,7 +110,7 @@ namespace TeamRadio56.Core.Logic
                         NearestBehindM = Math.Round(-gap, 1);
                 }
 
-                if (Math.Abs(gap) <= alongsideM)
+                if (!gameSpot && Math.Abs(gap) <= alongsideM)
                 {
                     double latDiff = v.PathLateral - me.PathLateral;
                     if (Math.Abs(latDiff) >= SideLatMin)

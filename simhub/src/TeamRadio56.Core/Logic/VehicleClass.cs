@@ -159,6 +159,38 @@ namespace TeamRadio56.Core.Logic
         }
 
         /// <summary>
+        /// Pace + 베스트 랩이 아직 없는 클래스는 예상 랩(EstimatedLap &gt; 0) 중앙값으로 채운다 — iRacing은
+        /// 세션 정보에 클래스별 예상 랩이 있어 첫 랩부터 빠른 클래스를 가린다. (LMU는 예상 랩이 전 차량
+        /// 같은 값이라 쓰지 않는다 — 파이썬 대조 대상인 Pace는 그대로.)
+        /// </summary>
+        public static Dictionary<string, double> PaceWithEstimates(IList<VehicleInfo> vehicles)
+        {
+            Dictionary<string, double> output = Pace(vehicles);
+            var est = new Dictionary<string, List<double>>();
+            foreach (VehicleInfo v in vehicles)
+            {
+                string key = v.Class ?? "";
+                if (output.ContainsKey(key) || !(v.EstimatedLap > 0))
+                    continue;
+                List<double> xs;
+                if (!est.TryGetValue(key, out xs))
+                {
+                    xs = new List<double>();
+                    est[key] = xs;
+                }
+                xs.Add(v.EstimatedLap);
+            }
+            foreach (KeyValuePair<string, List<double>> kv in est)
+            {
+                List<double> xs = kv.Value;
+                xs.Sort();
+                int n = xs.Count;
+                output[kv.Key] = n % 2 == 1 ? xs[n / 2] : (xs[n / 2 - 1] + xs[n / 2]) / 2;
+            }
+            return output;
+        }
+
+        /// <summary>
         /// 상대 클래스가 내 클래스보다 빠른가: +1 빠른 클래스, -1 느린 클래스, 0 같은 클래스·모름
         /// (vehicle_class.class_relation). 하나라도 계열을 모르면 관측 페이스로만 가른다.
         /// </summary>

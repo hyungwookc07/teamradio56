@@ -241,6 +241,9 @@ namespace TeamRadio56.Core.Logic
                 case EventTypes.GreenFlag:
                 case EventTypes.PitLimiter:
                 case EventTypes.BlueFlag:
+                case EventTypes.LocalYellow:
+                case EventTypes.RepairFlag:
+                case EventTypes.OneToGreen:
                     key = GetStr(d, "pool");
                     slots = new Dictionary<string, string>();
                     return key.Length > 0;
@@ -433,6 +436,12 @@ namespace TeamRadio56.Core.Logic
             Add(slotValues, "fcy_pit_open", Empty());
             Add(slotValues, "green_flag", Empty());
             Add(slotValues, "pit_limiter", Empty());
+            // iRacing 전용 — RaceControlAnalyzer가 iRacing 스냅샷에서만 낸다
+            Add(slotValues, "caution_start", Empty());
+            Add(slotValues, "caution_pits_open", Empty());
+            Add(slotValues, "local_yellow", Empty());
+            Add(slotValues, "repair_flag", Empty());
+            Add(slotValues, "one_to_green", Empty());
             // 마지막 랩 · 체커 · 체커 뒤 — 숫자 없는(또는 몇 개뿐인) 풀은 통문장.
             // 순위·계단 수가 들어가는 등급과 순위 변동은 문장 조립 (PregenSentences.SegmentPoolSlots)
             Add(slotValues, "final_lap", Empty());
