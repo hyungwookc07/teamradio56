@@ -45,6 +45,8 @@ namespace TeamRadio56.Core.Config
         public double StartSpotterSeconds { get; set; } = 45; // 스타트 스포터 모드
         public bool SideInvert { get; set; } = false;         // 좌우 콜이 반대면
         public bool TrafficRaceOnly { get; set; } = true;     // 연습/퀄리는 프라이빗(유령 콜) — 기본 차단
+        /// <summary>좌우 콜(옆 차·쓰리 와이드·비었음) — 끄면 게임 자체 스포터(iRacing 등)와 겹치지 않는다.</summary>
+        public bool SpotterCalls { get; set; } = true;
 
         // -- HUD 대체 정기 무전 -------------------------------------------
         public bool LapTimeEveryLap { get; set; } = false;
@@ -52,6 +54,8 @@ namespace TeamRadio56.Core.Config
 
         // -- 동작 --------------------------------------------------------
         public bool RequireRealtime { get; set; } = true;     // 모니터/메뉴에선 침묵
+        /// <summary>세션을 DLL 옆 teamradio56_recordings에 녹화 (.jsonl.gz) — 문제 신고·리플레이용.</summary>
+        public bool RecordSessions { get; set; } = false;
 
         // -- 업데이트 ----------------------------------------------------
         /// <summary>시작 시 하루 한 번 새 버전 확인 (설치는 항상 사용자가 버튼으로).</summary>

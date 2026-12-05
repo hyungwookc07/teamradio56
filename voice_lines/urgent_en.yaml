@@ -410,3 +410,43 @@ pit_limiter:
     - "Too fast. Limiter!"
     - "Limiter's off!"
     - "Pit lane speed! Limiter!"
+
+# ---- iRacing ------------------------------------------------------------------
+# Full course caution behind the pace car — iRacing has no FCY speed, so no "eighty".
+# Lines identical to fcy_start lines reuse the same audio clips.
+caution_start:
+  urgent:
+    - "Full course yellow! Slow down."
+    - "Safety car deployed. No overtaking."
+    - "Yellow all round. No passing."
+    - "Caution, caution. Pace car's out."
+    - "Full course caution. Close up behind the pace car."
+
+# Pit road opens during the caution — the fcy_pit_open lines without "FCY" (same clips).
+caution_pits_open:
+  urgent:
+    - "Pits open! Free stop."
+    - "Pits are open. Box."
+    - "In in in! Costs us nothing."
+    - "Open. Box box."
+
+# Local yellow where you are — iRacing gives no sector number.
+local_yellow:
+  urgent:
+    - "Yellow flag ahead. No passing."
+    - "Yellow ahead! Be ready to lift."
+    - "Local yellow. No overtaking, watch for the car."
+
+# Meatball (black with orange disc): the car must be repaired in the pits.
+repair_flag:
+  urgent:
+    - "Meatball flag. Box for repairs."
+    - "We've got the meatball. Pit this lap, we have to repair."
+    - "Black and orange. Box this lap for repairs."
+
+# One lap to the restart after a caution.
+one_to_green:
+  urgent:
+    - "One to green. Get heat in the tyres."
+    - "One lap to green. Stay tight, watch the leader."
+    - "Restart next time by. Tyres and brakes warm."

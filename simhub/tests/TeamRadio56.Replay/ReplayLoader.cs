@@ -75,6 +75,10 @@ namespace TeamRadio56.Replay
                 NumVehicles = I(s, "num_vehicles"),
                 StatusMessage = S(s, "status_message"),
                 HistoryMessage = S(s, "history_message"),
+                // iRacing 녹화 (SnapshotRecorder) — 옛 녹화엔 없어 기본값
+                Sim = S(s, "sim"),
+                LocalYellow = B(s, "local_yellow"),
+                OneLapToGreen = B(s, "one_to_green"),
             };
         }
 
@@ -111,6 +115,12 @@ namespace TeamRadio56.Replay
                 LatVel = D(p, "lat_vel"),
                 HasSteerData = Num(p, "steering") && Num(p, "yaw_rate") && Num(p, "lat_vel"),
                 Wheels = ParseWheels(p),
+                HasSpotter = B(p, "has_spotter"),
+                CarsLeft = I(p, "cars_left"),
+                CarsRight = I(p, "cars_right"),
+                WaterWarning = B(p, "water_warning"),
+                OilWarning = B(p, "oil_warning"),
+                RepairFlag = B(p, "repair_flag"),
             };
             return info;
         }

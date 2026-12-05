@@ -618,6 +618,12 @@ def iter_pregen_texts(pool: PhrasePool):
         "fcy_pit_open": [{}],
         "green_flag": [{}],
         "pit_limiter": [{}],
+        # iRacing 전용 (C# 플러그인만 낸다 — 단독 앱은 LMU 전용이지만 팩 집합은 같아야 한다)
+        "caution_start": [{}],
+        "caution_pits_open": [{}],
+        "local_yellow": [{}],
+        "repair_flag": [{}],
+        "one_to_green": [{}],
         # 마지막 랩 · 체커 · 체커 뒤 — 숫자 없는(또는 몇 개뿐인) 풀은 통문장.
         # 순위·계단 수가 들어가는 등급(race_end_gained 등)과 순위 변동은 문장 조립
         # (_segment_pool_slots — 통문장으로 만들면 순위 57 × 계단 55로 폭발한다)

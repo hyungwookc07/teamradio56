@@ -44,6 +44,27 @@ namespace TeamRadio56.Core.Telemetry
         // 리플레이는 false (파이썬 None과 같게 — 얼라인 감지가 조용히 쉰다)
         public bool HasSteerData = true;
         public WheelInfo[] Wheels;      // FL FR RL RR
+
+        // -- 게임이 직접 주는 신호 (iRacing). rF2/LMU 경로에서는 기본값 그대로다 ----------
+        // 좌우 점유 (iRacing CarLeftRight) — HasSpotter면 트래픽이 상대 횡위치 대신 이것을 본다
+        public bool HasSpotter;
+        public int CarsLeft;            // 0..2
+        public int CarsRight;           // 0..2
+        // 차 자체의 엔진 경고등 (iRacing EngineWarnings) — iRacing은 온도 임계값 대신 이것만 본다
+        public bool WaterWarning;
+        public bool OilWarning;
+        public bool RepairFlag;         // 미트볼 — 수리하러 들어와야 한다 (iRacing)
+    }
+
+    /// <summary>스냅샷을 낸 게임 (SessionInfo.Sim). 빈 문자열 = rF2/LMU.</summary>
+    public static class Sims
+    {
+        public const string IRacing = "iracing";
+
+        public static bool IsIRacing(Snapshot snap)
+        {
+            return snap != null && snap.Session != null && snap.Session.Sim == IRacing;
+        }
     }
 
     /// <summary>전 차량 스코어링 (5Hz 버퍼에서).</summary>
@@ -101,6 +122,11 @@ namespace TeamRadio56.Core.Telemetry
         public int NumVehicles;
         public string StatusMessage;      // 게임 메시지 센터 (페널티 사유 등)
         public string HistoryMessage;
+
+        /// <summary>스냅샷을 낸 게임 — "" = rF2/LMU, Sims.IRacing. 분석기가 게임별 규칙을 고른다.</summary>
+        public string Sim = "";
+        public bool LocalYellow;          // 내 구간 로컬 옐로, 섹터 번호 없음 (iRacing)
+        public bool OneLapToGreen;        // 코션 뒤 리스타트 한 랩 전 (iRacing)
     }
 
     /// <summary>한 틱의 정규화된 상태. 분석기는 이것만 본다.</summary>
@@ -132,6 +158,12 @@ namespace TeamRadio56.Core.Telemetry
         private const int MaxMappedVehicles = 128;
 
         private static readonly DateTime Epoch = DateTime.UtcNow;
+
+        /// <summary>Snapshot.T 시계 (초) — 다른 원천(iRacing)도 같은 기준을 쓴다.</summary>
+        public static double Now()
+        {
+            return (DateTime.UtcNow - Epoch).TotalSeconds;
+        }
 
         public static string ToStr(byte[] raw)
         {

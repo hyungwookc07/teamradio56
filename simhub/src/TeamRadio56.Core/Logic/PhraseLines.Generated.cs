@@ -678,6 +678,64 @@ namespace TeamRadio56.Core.Logic
                     "Pit lane speed! Limiter!",
                 },
             },
+            new PhraseSet
+            {
+                Pool = "caution_start",
+                Tone = "urgent",
+                Lines = new[]
+                {
+                    "Full course yellow! Slow down.",
+                    "Safety car deployed. No overtaking.",
+                    "Yellow all round. No passing.",
+                    "Caution, caution. Pace car's out.",
+                    "Full course caution. Close up behind the pace car.",
+                },
+            },
+            new PhraseSet
+            {
+                Pool = "caution_pits_open",
+                Tone = "urgent",
+                Lines = new[]
+                {
+                    "Pits open! Free stop.",
+                    "Pits are open. Box.",
+                    "In in in! Costs us nothing.",
+                    "Open. Box box.",
+                },
+            },
+            new PhraseSet
+            {
+                Pool = "local_yellow",
+                Tone = "urgent",
+                Lines = new[]
+                {
+                    "Yellow flag ahead. No passing.",
+                    "Yellow ahead! Be ready to lift.",
+                    "Local yellow. No overtaking, watch for the car.",
+                },
+            },
+            new PhraseSet
+            {
+                Pool = "repair_flag",
+                Tone = "urgent",
+                Lines = new[]
+                {
+                    "Meatball flag. Box for repairs.",
+                    "We've got the meatball. Pit this lap, we have to repair.",
+                    "Black and orange. Box this lap for repairs.",
+                },
+            },
+            new PhraseSet
+            {
+                Pool = "one_to_green",
+                Tone = "urgent",
+                Lines = new[]
+                {
+                    "One to green. Get heat in the tyres.",
+                    "One lap to green. Stay tight, watch the leader.",
+                    "Restart next time by. Tyres and brakes warm.",
+                },
+            },
         };
     }
 }

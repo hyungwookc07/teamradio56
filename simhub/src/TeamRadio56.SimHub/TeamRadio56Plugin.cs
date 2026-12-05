@@ -15,6 +15,7 @@ using LmuNativeLayout = TeamRadio56.Core.Telemetry.LmuNativeLayout;
 using TelemetrySource = TeamRadio56.Core.Telemetry.TelemetrySource;
 using TelemetrySourceKind = TeamRadio56.Core.Telemetry.TelemetrySourceKind;
 using Snapshot = TeamRadio56.Core.Telemetry.Snapshot;
+using SnapshotRecorder = TeamRadio56.Core.Telemetry.SnapshotRecorder;
 using RF2Sizes = TeamRadio56.Core.Telemetry.RF2Sizes;
 using CrewChiefEngine = TeamRadio56.Core.Logic.CrewChiefEngine;
 using EngineSettings = TeamRadio56.Core.Logic.EngineSettings;
@@ -44,14 +45,15 @@ namespace TeamRadio56.SimHub
     /// pathLateral/횡속도/블루플래그/섹터 플래그)가 SimHub 정규화 계층에
     /// 없기 때문. 그래서 포팅해도 기능 손실이 없다.
     ///
-    /// 공유 메모리 원천은 TelemetrySource가 고른다: LMU 1.2+ 내장 메모리(LMU_Data, DLL
-    /// 불필요)가 있으면 그것, 없으면 rF2 Shared Memory Map Plugin(DLL) 버퍼 — 예전 그대로.
+    /// 공유 메모리 원천은 TelemetrySource가 고른다: iRacing SDK 메모리가 값을 내면 그것, 아니면
+    /// LMU 1.2+ 내장 메모리(LMU_Data, DLL 불필요), 그것도 없으면 rF2 Shared Memory Map Plugin(DLL)
+    /// 버퍼 — LMU 쪽은 예전 그대로.
     ///
     /// 무전은 항상 C# 내장 엔진(Core) + 영어 + kokoro 음성 팩 한 목소리로 나간다.
     /// 음성 팩이 없으면 소리 없이 자막·최근 무전에만 — 다른 목소리로 대신 읽지 않는다.
     /// (파이썬 엔진·온라인 TTS·Windows 음성·한국어 무전은 파이썬 단독 앱에만 있다.)
     /// </summary>
-    [PluginDescription("LMU 레이스 엔지니어 음성 무전 — 상황을 판단해 팀라디오로 불러준다")]
+    [PluginDescription("LMU·iRacing 레이스 엔지니어 음성 무전 — 상황을 판단해 팀라디오로 불러준다")]
     [PluginAuthor("teamradio56")]
     [PluginName("teamradio56")]
     public class TeamRadio56Plugin : IPlugin, IDataPlugin, IWPFSettingsV2
@@ -71,7 +73,7 @@ namespace TeamRadio56.SimHub
 
         private const double PollHz = 5.0;
 
-        // 텔레메트리 원천 — LMU 내장 메모리 우선, 없으면 rF2 DLL 버퍼 (원천이 바뀔 때마다 로그)
+        // 텔레메트리 원천 — iRacing, LMU 내장 메모리, rF2 DLL 버퍼 순 (원천이 바뀔 때마다 로그)
         private readonly TelemetrySource _reader = TelemetrySource.CreateDefault(FileLog.Info, FileLog.Warn);
 
         private CrewChiefEngine _chief;
@@ -243,10 +245,10 @@ namespace TeamRadio56.SimHub
         private static string EngineInputs(PluginSettings s)
         {
             return string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "{0:0.###}|{1}|{2:0.###}|{3:0.###}|{4}|{5}|{6}|{7}|{8}",
+                "{0:0.###}|{1}|{2:0.###}|{3:0.###}|{4}|{5}|{6}|{7}|{8}|{9}",
                 s.CooldownScale, s.RequireRealtime, s.AlongsideMeters, s.StartSpotterSeconds,
                 s.SideInvert, s.TrafficRaceOnly, s.LapTimeEveryLap, s.StatusEveryLaps,
-                s.AudioCacheDir ?? "");
+                s.AudioCacheDir ?? "", s.SpotterCalls);
         }
 
         // -- IWPFSettingsV2 --------------------------------------------------
@@ -494,6 +496,7 @@ namespace TeamRadio56.SimHub
             cfg.Traffic.StartSpotterSec = Settings.StartSpotterSeconds;
             cfg.Traffic.SideInvert = Settings.SideInvert;
             cfg.Traffic.RaceOnly = Settings.TrafficRaceOnly;
+            cfg.Traffic.SpotterEnabled = Settings.SpotterCalls;
 
             var chief = new CrewChiefEngine(cfg,
                 Settings.LapTimeEveryLap, Settings.StatusEveryLaps);
@@ -598,6 +601,7 @@ namespace TeamRadio56.SimHub
                 ShutdownBuiltin();
                 ClaimVoice(false);
             }
+            StopRecording("SimHub 종료");
             _reader.Dispose();
         }
 
@@ -786,19 +790,107 @@ namespace TeamRadio56.SimHub
             };
         }
 
+        // -- 세션 녹화 (설정 RecordSessions) ----------------------------------
+
+        private SnapshotRecorder _recorder;
+        private int _recordedInfoUpdate = int.MinValue;
+        private DateTime _recordedInfoAt = DateTime.MinValue;
+        private static readonly TimeSpan SessionInfoWriteEvery = TimeSpan.FromSeconds(30);
+
+        /// <summary>녹화 폴더 — DLL 옆 (로그와 같은 곳).</summary>
+        public static string RecordingDir()
+        {
+            string dir = PluginDirectory();
+            return System.IO.Path.Combine(dir ?? ".", "teamradio56_recordings");
+        }
+
+        /// <summary>
+        /// 켜져 있고 세션에 붙어 있는 동안 한 틱에 한 줄 — 끄거나 연결이 끊기면 파일을 닫는다.
+        /// iRacing이면 세션 정보(YAML)도 옆 파일에 남긴다 (클래스 이름·세션 종류를 그대로 보려고).
+        /// </summary>
+        private void Record(Snapshot snap)
+        {
+            PluginSettings settings = Settings;
+            bool want = settings != null && settings.RecordSessions && _reader.Connected
+                        && snap != null && snap.InSession;
+            if (!want)
+            {
+                StopRecording(settings != null && settings.RecordSessions ? "세션 밖" : "녹화 끔");
+                return;
+            }
+            if (_recorder == null)
+            {
+                _recorder = SnapshotRecorder.Open(RecordingDir(),
+                    (snap.Session != null ? snap.Session.Sim : "") + "_" + (snap.Session != null ? snap.Session.Track : ""));
+                _recordedInfoUpdate = int.MinValue;
+                if (_recorder == null)
+                {
+                    FileLog.Warn("세션 녹화 파일을 만들 수 없습니다 — 녹화를 끕니다: " + RecordingDir());
+                    settings.RecordSessions = false;
+                    return;
+                }
+                FileLog.Info("세션 녹화 시작: " + _recorder.Path);
+            }
+            var iracing = _reader.Active == TelemetrySourceKind.IRacing ? _reader.IRacing : null;
+            if (!_recorder.Write(snap, true, iracing != null ? iracing.LastRaw : null))
+            {
+                FileLog.Warn("세션 녹화 쓰기 실패 — 파일을 닫습니다");
+                StopRecording("쓰기 실패");
+                return;
+            }
+            if (iracing != null && iracing.SessionInfoUpdate != _recordedInfoUpdate
+                && DateTime.UtcNow - _recordedInfoAt >= SessionInfoWriteEvery)
+            {
+                WriteSessionInfo(iracing);
+            }
+        }
+
+        private void WriteSessionInfo(TeamRadio56.Core.Telemetry.IRacingReader iracing)
+        {
+            if (_recorder == null || iracing.SessionInfoYaml == null)
+                return;
+            try
+            {
+                System.IO.File.WriteAllText(_recorder.Path + ".session.yaml", iracing.SessionInfoYaml,
+                    new System.Text.UTF8Encoding(false));
+                _recordedInfoUpdate = iracing.SessionInfoUpdate;
+                _recordedInfoAt = DateTime.UtcNow;
+            }
+            catch (Exception ex)
+            {
+                FileLog.Warn("세션 정보 저장 실패 (녹화는 계속): " + ex.Message);
+                _recordedInfoAt = DateTime.UtcNow;
+            }
+        }
+
+        private void StopRecording(string why)
+        {
+            SnapshotRecorder rec = _recorder;
+            if (rec == null)
+                return;
+            var iracing = _reader.IRacing;
+            if (iracing != null && iracing.SessionInfoUpdate != _recordedInfoUpdate)
+                WriteSessionInfo(iracing);
+            _recorder = null;
+            rec.Dispose();
+            FileLog.Info("세션 녹화 끝 (" + why + "): " + rec.Path + " · " + rec.Lines + "줄");
+        }
+
         // -- 내부 ------------------------------------------------------------
 
         private void Tick()
         {
             Snapshot snap = _reader.Poll();
             UpdateOverlay(snap);
+            Record(snap);
 
             if (_reader.Connected != _wasConnected)
             {
                 _wasConnected = _reader.Connected;
+                string game = _reader.Active == TelemetrySourceKind.IRacing ? "iRacing" : "LMU";
                 FileLog.Info(_reader.Connected
-                    ? "LMU 공유 메모리 연결됨"
-                    : "LMU 공유 메모리 끊김 (게임 종료/일시정지)");
+                    ? game + " 공유 메모리 연결됨"
+                    : "공유 메모리 끊김 (게임 종료/일시정지)");
                 // 연결 확인음은 브리핑이 대신한다 — 여기서 따로 말하면 워커
                 // 밖 재생이라 브리핑/스포터 콜과 겹쳤다
             }

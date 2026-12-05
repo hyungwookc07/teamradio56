@@ -358,6 +358,11 @@ namespace TeamRadio56.SimHub
             {
                 S.TrafficRaceOnly = v;
             }), L("hint_race_only"));
+
+            Row(box, L("row_side_calls"), MakeCheck(S.SpotterCalls, v =>
+            {
+                S.SpotterCalls = v;
+            }), L("hint_side_calls"));
         }
 
         private void BuildReports(StackPanel root)
@@ -385,6 +390,11 @@ namespace TeamRadio56.SimHub
             {
                 S.RequireRealtime = v;
             }), L("hint_realtime"));
+
+            Row(box, L("row_record"), MakeCheck(S.RecordSessions, v =>
+            {
+                S.RecordSessions = v;
+            }), string.Format(L("hint_record"), TeamRadio56Plugin.RecordingDir()));
         }
 
 
@@ -538,7 +548,9 @@ namespace TeamRadio56.SimHub
             try
             {
                 bool connected = _plugin.IsConnected;
-                SetText(_connection, connected ? L("conn_on") : L("conn_off"),
+                bool iracing = _plugin.TelemetrySourceActive
+                               == TeamRadio56.Core.Telemetry.TelemetrySourceKind.IRacing;
+                SetText(_connection, connected ? (iracing ? L("conn_on_iracing") : L("conn_on")) : L("conn_off"),
                         connected ? Ok : Off);
                 bool sourceWarn;
                 SetText(_source, SourceLine(out sourceWarn), sourceWarn ? Off : Dim);

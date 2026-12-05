@@ -53,6 +53,14 @@ namespace TeamRadio56.Core.Logic
         private bool _postLanePrev;            // 직전 틱 피트레인 여부 (체커 뒤 피트인 엣지)
         private bool _postGarage;              // 직전 틱 차고 여부 (체커 뒤 피트인 콜 무효화)
 
+        // iRacing 깃발 (직전 틱 값 — null = 첫 샘플, 이미 켜져 있던 깃발은 부르지 않는다)
+        private const double LocalYellowRearmSec = 60.0;
+        private bool? _localYellow;
+        private double? _localYellowCalledT;
+        private bool _localYellowOwed;
+        private bool? _repairFlag;
+        private bool? _oneToGreen;
+
         public RaceControlAnalyzer(bool sectorYellowCalls = true)
         {
             _sectorCalls = sectorYellowCalls;
@@ -78,6 +86,11 @@ namespace TeamRadio56.Core.Logic
             _penCount = 0;
             _postLanePrev = false;
             _postGarage = false;
+            _localYellow = null;
+            _localYellowCalledT = null;
+            _localYellowOwed = false;
+            _repairFlag = null;
+            _oneToGreen = null;
         }
 
         /// <summary>게임 메시지에서 페널티 종류/사유 추출. 아니면 null.</summary>
@@ -126,13 +139,14 @@ namespace TeamRadio56.Core.Logic
                 return;
             int phase = ses.GamePhase;
             int yellow = ses.YellowState;
+            bool iracing = ses.Sim == Sims.IRacing;
 
             if (_phase.HasValue && phase != _phase.Value)
-                OnPhaseChange(_phase.Value, phase, state, bus);
+                OnPhaseChange(_phase.Value, phase, state, bus, iracing);
             if (state.IsRace && phase == PhaseFcy
                 && _yellow.HasValue && yellow != _yellow.Value)
             {
-                OnYellowChange(_yellow.Value, yellow, state, bus);
+                OnYellowChange(_yellow.Value, yellow, state, bus, iracing);
             }
             _phase = phase;
             _yellow = yellow;
@@ -141,6 +155,8 @@ namespace TeamRadio56.Core.Logic
             // 옐로와 피트 리미터는 쿨다운 랩·피트인에서도 안전 콜이다
             bool over = state.RaceOverNow(me);
             CheckSectorYellow(ses, snap.T, bus);
+            if (iracing)
+                CheckIRacingFlags(ses, snap, state, bus, over);
             CheckPitLimiter(ses, snap, bus);
             CheckBlueFlag(me, state, bus, over);
             CollectMessages(ses, snap.T);
@@ -154,7 +170,7 @@ namespace TeamRadio56.Core.Logic
             }
         }
 
-        private void OnPhaseChange(int old, int now, RaceState state, EventBus bus)
+        private void OnPhaseChange(int old, int now, RaceState state, EventBus bus, bool iracing)
         {
             // 레이스 스타트: 포메이션/카운트다운 → 그린
             if (now == PhaseGreen && (old == 3 || old == 4) && state.IsRace)
@@ -183,7 +199,8 @@ namespace TeamRadio56.Core.Logic
                                   + "시간 손실 없이 피트할 기회. 연료/타이어 상태와 엮어 "
                                   + "전략 조언을 해라.",
                 };
-                ev.Data["pool"] = "fcy_start";
+                // iRacing 코션은 페이스카 뒤 — FCY 속도(80)를 말하지 않는 풀
+                ev.Data["pool"] = iracing ? "caution_start" : "fcy_start";
                 bus.Push(ev);
                 state.SetIssue("fcy", "풀코스옐로 진행 중 (피트 전략 기회)");
                 state.AddNarrative("(이벤트) FCY 발동");
@@ -211,7 +228,7 @@ namespace TeamRadio56.Core.Logic
             }
         }
 
-        private void OnYellowChange(int old, int now, RaceState state, EventBus bus)
+        private void OnYellowChange(int old, int now, RaceState state, EventBus bus, bool iracing)
         {
             // FCY 중 피트 개방 전이 — 내구레이스에서 가장 돈이 되는 콜
             if ((old == YPitClosed || old == YPitLeadLap) && now == YPitOpen)
@@ -226,7 +243,7 @@ namespace TeamRadio56.Core.Logic
                                   + "시간 손실이 최소다. 연료/타이어 상황 기준으로 "
                                   + "들어올지 말지 판단을 말해라.",
                 };
-                ev.Data["pool"] = "fcy_pit_open";
+                ev.Data["pool"] = iracing ? "caution_pits_open" : "fcy_pit_open";
                 bus.Push(ev);
                 state.AddNarrative("(이벤트) FCY 피트 오픈");
             }
@@ -313,6 +330,86 @@ namespace TeamRadio56.Core.Logic
                     _sectorYellowOwed[i] = false;
                 }
             }
+        }
+
+        /// <summary>
+        /// iRacing 깃발 — 엣지에서만 (첫 샘플은 기록만):
+        ///  - 로컬 옐로: 섹터 번호가 없다. 풀코스 코션 중엔 리더가 비워 준다. 같은 옐로를 60초 안에
+        ///    다시 부르지 않고(수락된 콜 기준), 버스가 거절하면 켜져 있는 동안 다시 시도한다
+        ///  - 미트볼(수리 필수): 켜지면 박스 콜, 꺼지면 이슈만 지운다
+        ///  - 원 랩 투 그린: 레이스 중 코션 뒤 리스타트 한 랩 전
+        /// </summary>
+        private void CheckIRacingFlags(SessionInfo ses, Snapshot snap, RaceState state, EventBus bus, bool over)
+        {
+            double now = snap.T;
+            bool yellow = ses.LocalYellow;
+            if (_localYellow.HasValue && yellow && !_localYellow.Value
+                && !(_localYellowCalledT.HasValue && now - _localYellowCalledT.Value < LocalYellowRearmSec))
+            {
+                _localYellowOwed = true;
+            }
+            if (!yellow)
+                _localYellowOwed = false;
+            _localYellow = yellow;
+            if (_localYellowOwed)
+            {
+                var ev = new RadioEvent
+                {
+                    Type = EventTypes.LocalYellow,
+                    Priority = Priority.High,
+                    DedupKey = "local_yellow",
+                    Tone = "urgent",
+                    Ttl = 10.0,
+                    ValidFn = () => _localYellow == true,
+                };
+                ev.Data["pool"] = "local_yellow";
+                if (bus.Push(ev))
+                {
+                    _localYellowOwed = false;
+                    _localYellowCalledT = now;
+                    state.AddNarrative("(이벤트) 로컬 옐로");
+                }
+            }
+
+            PlayerInfo p = snap.Player;
+            bool repair = p != null && p.RepairFlag;
+            if (_repairFlag.HasValue && repair && !_repairFlag.Value && !over)
+            {
+                var ev = new RadioEvent
+                {
+                    Type = EventTypes.RepairFlag,
+                    Priority = Priority.Critical,
+                    DedupKey = "repair_flag",
+                    Tone = "urgent",
+                    Ttl = 15.0,
+                };
+                ev.Data["pool"] = "repair_flag";
+                bus.Push(ev);
+                state.SetIssue("damage", "미트볼 — 피트에서 수리해야 한다");
+                state.AddNarrative("(이벤트) 미트볼 깃발");
+            }
+            else if (_repairFlag == true && !repair)
+            {
+                state.ClearIssue("damage");
+            }
+            _repairFlag = repair;
+
+            bool oneToGreen = ses.OneLapToGreen;
+            if (_oneToGreen.HasValue && oneToGreen && !_oneToGreen.Value && state.IsRace && !over)
+            {
+                var ev = new RadioEvent
+                {
+                    Type = EventTypes.OneToGreen,
+                    Priority = Priority.High,
+                    DedupKey = "one_to_green",
+                    Tone = "urgent",
+                    Ttl = 20.0,
+                };
+                ev.Data["pool"] = "one_to_green";
+                bus.Push(ev);
+                state.AddNarrative("(이벤트) 리스타트 한 랩 전");
+            }
+            _oneToGreen = oneToGreen;
         }
 
         private void CheckBlueFlag(VehicleInfo me, RaceState state, EventBus bus, bool over)

@@ -9,6 +9,7 @@
 #      체커 뒤까지 가고 정답(.truth.json)과 마지막 랩·체커 콜(등급)·체커 뒤 무전(쿨다운·
 #      요약·피트인)·피니시 뒤 침묵까지 대조 (tools/make_race_end_replays.py가 만들고
 #      --check로 재생성 대조; <이름>.config.json은 두 하니스가 읽는 설정 덮어쓰기)
+#   (iRacing — --iracing-selftest: 가짜 SDK 메모리로 리더·엔진을 끝에서 끝으로, C#만)
 #   5) 기대 콜 — <이름>.expect.json이 있는 리플레이(rival_pit, align*, wing*, session_*, traffic_class_*,
 #      sector_yellow_*)는 수락 콜을 정답 목록과 파이썬·C# 각각 대조 (tools/expect_calls.py — 세션
 #      브리핑은 문장까지, 트래픽 클래스는 변형 풀의 풀·슬롯(클래스 호칭)까지, 섹터 옐로는 콜 문장까지;
@@ -244,6 +245,16 @@ fi
 echo
 echo "▶ 설정 파일 호환 셀프테스트 (옛 키 무시)"
 if ! "$RUNNER" --settings-selftest; then
+    fail=1
+fi
+
+# iRacing — 가짜 SDK 메모리(헤더·변수 표·세션 정보 YAML·값 줄 버퍼)를 틱마다 써 넣고 리더 → 엔진
+# (가상 시계) → 수락 콜까지 본다: 리더 상태·찢긴 읽기·없는 변수·YAML·페이즈·갭·녹화 왕복, 스타트
+# 스포터·레이스 중 좌우(게임 신호)·좌우 콜 끔·깃발·멀티클래스(예상 랩)·체커. 파이썬 단독 앱은
+# LMU 전용이라 대조 없이 C#만
+echo
+echo "▶ iRacing 셀프테스트 (가짜 SDK 메모리 → 리더 → 엔진 → 콜)"
+if ! "$RUNNER" --iracing-selftest; then
     fail=1
 fi
 
