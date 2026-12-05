@@ -9,6 +9,9 @@ it stays quiet. No Python, no extra apps: you switch on one setting in LMU,
 install the plugin, download the voice pack once from the settings screen,
 and drive.
 
+**iRacing works too (experimental).** Same plugin, nothing to set up on the
+iRacing side. See [iRacing](#iracing-experimental).
+
 한국어: [README.ko.md](README.ko.md)
 
 A few minutes of a race sound like this:
@@ -66,6 +69,7 @@ chatter unless you turn on the optional reports.
 - **Le Mans Ultimate**, version 1.2 or later. teamradio56 reads the data LMU
   shares by itself, so there is nothing to add to the game. You only switch
   it on once (see [Install](#install), step 1).
+  **Or iRacing**: nothing to set up ([iRacing](#iracing-experimental)).
 - **[SimHub](https://www.simhubdash.com/)**
 - An internet connection only for downloading updates and the voice pack.
 
@@ -141,6 +145,48 @@ pit speed limit and the penalty messages from the plugin.
 
 ---
 
+## iRacing (experimental)
+
+The same plugin also gives you the radio in iRacing. There is nothing to
+install or switch on in iRacing (skip step 1 of [Install](#install), it is for
+LMU). Once you're in a session and in the car, the settings screen shows
+**● iRacing connected**.
+
+It is still experimental: it was checked against the iRacing SDK
+documentation and synthetic data, not yet in the real game. If a call seems
+wrong, tick **Record sessions** in the settings, drive, and send the file from
+`teamradio56_recordings` in your SimHub folder. It can be replayed exactly and
+fixed.
+
+**What it calls**
+
+- **Spotter**: straight from iRacing's own left/right signal. *"Car left!"*,
+  and for three wide *"Three wide, you're the meat!"*
+- **Traffic**: faster classes coming through, backmarkers ahead. LMP2 and GT3
+  are called by name; classes the radio voice has no name for, such as GTP,
+  GT4 or TCR, are called without one (*"Traffic behind, 3 seconds."*). Which
+  class is faster comes from iRacing's estimated lap time per class, so it
+  works from the first lap.
+- **Flags**: full course caution, pits open under caution, one lap to green,
+  the restart green, local yellow, blue, black (penalty), meatball (box for
+  repairs).
+- Fuel and the pit window, rivals and gaps, the pit limiter, the chequered
+  flag and after, water and oil temperature (from the car's warning lights).
+
+**Not in iRacing**: the check report after an impact, punctures, alignment,
+wing damage, tyre temperature and wear, brake temperature. iRacing doesn't
+share these while you drive.
+
+**With iRacing's own spotter**: if you hear left/right twice, untick **Side
+calls** in the settings. Faster-traffic and backmarker calls stay on.
+
+**New radio lines**: the lines written for iRacing (some of the caution
+lines, local yellow, meatball, one lap to green) get sound with the voice pack
+of the next release. Until then they show as subtitles and in recent radio
+only.
+
+---
+
 ## First run
 
 1. **Switch the settings screen to English.** It opens in Korean. Use the
@@ -210,9 +256,11 @@ explanation.
 | | Start spotter mode | 45 s | After the start, left and right calls only for this long. |
 | | Swap left/right | off | Tick it if "left" and "right" sound reversed. |
 | | Race only | on | Traffic and spotter calls in races only. In LMU online practice and qualifying you drive in your own private session, but the game still reports other players' cars, so without this you'd get calls about cars that aren't on your track. Untick it if you share the track in practice. |
+| | Side calls | on | Car left/right, three wide, clear. Untick it if you use the game's own spotter, such as iRacing's. Faster-traffic and backmarker calls stay on. |
 | **HUD-replacement reports** | Lap time every lap | off | *"Last lap 2 01.8. Best lap."* |
 | | Status report | 0 (off) | Position, gaps, fuel and tyres every N laps. |
 | **Behaviour** | Speak only while driving | on | Silent in the monitor and menus. |
+| | Record sessions | off | Saves your driving data to `teamradio56_recordings` in the SimHub folder. Send it when a call seems wrong; it can be replayed and fixed. |
 | **Updates** | [Check for updates], [Update plugin], [Update voice pack], [Cancel], [Releases page] | | See [Updating](#updating). |
 | | Check on startup | on | Checks for a new version at most once a day. |
 
@@ -323,6 +371,8 @@ are still written in Korean, even with the English settings screen.
 - **No volume slider.** Use the Windows volume mixer.
 - **No virtual energy, weather forecast or pit-strategy calls.** teamradio56
   doesn't use that data.
+- **No damage, tyre or brake calls in iRacing.** See
+  [iRacing](#iracing-experimental).
 
 It's light on your PC: the voice clips are made in advance, so nothing heavy
 runs while you drive.

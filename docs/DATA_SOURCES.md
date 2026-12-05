@@ -196,3 +196,27 @@ SME_* 값의 의미(언제 바뀌고 지워지는지), gameVersion 인코딩(pit
 러너의 `--lmu-native-dump`(실제 리더)·`--rf2-dump`(같은 상태의 rF2 버퍼) 출력과 대조한다.
 원천 선택·대체 규칙은 `--lmu-native-selftest`. 모두 `replay-check.sh`에서 돈다. 명세 자체 검사
 (`verify-spec`: pack(4) 재계산, rf2data.py와 공통 필드 대조)는 `build-check.sh`에서도 돈다.
+
+## iRacing SDK 공유 메모리 (`Local\IRSDKMemMapFileName`)
+
+SimHub 플러그인(C#)만 읽는다 (파이썬 단독 앱은 LMU 전용). 형식은 iRacing SDK `irsdk_defines.h`
+(IRSDK_VER 2): 헤더 112 B(정수 10개 + 패딩 + 값 줄 버퍼 4칸 {tickCount, bufOffset}), 변수 표
+`irsdk_varHeader` 144 B × numVars(타입·오프셋·개수·이름 32), 세션 정보 YAML 문자열, 값 줄 버퍼.
+변수는 이름으로 찾고, 게임 버전에 없는 변수는 그 값만 모름. 읽는 규약·rF2 값으로 바꾸는 규칙은
+[simhub/README.md](../simhub/README.md#iracing).
+
+| 엔진 값 | iRacing 원천 | 비고 |
+|---|---|---|
+| 트랙 이름·길이·피트 제한 | 세션 정보 `WeekendInfo` (`TrackDisplayName`+`TrackConfigName`, `TrackLength` km, `TrackPitSpeedLimit` kph) | 길이는 소수 둘째 자리 (±5 m) |
+| 세션 종류·랩/시간 제한 | `SessionInfo.Sessions[SessionNum]` + `SessionTimeRemain` | 종료 시각 = 세션 시계 + 남은 시간 |
+| 페이즈·코션·피트 오픈 | `SessionState` + `SessionFlags` + `PitsOpen` | rF2 페이즈 번호로 변환 |
+| 차량 목록·클래스·예상 랩 | `DriverInfo.Drivers` (`CarClassShortName`, `CarClassEstLapTime`) | 페이스카·관전자 제외 |
+| 위치·랩·피트·순위 | `CarIdxLapDistPct` · `CarIdxLapCompleted` · `CarIdxOnPitRoad` · `CarIdxTrackSurface` · `CarIdxPosition` | |
+| 시간 갭 | `CarIdxF2Time` (레이스: 리더와의 시간 차) | 실차 확인 필요 |
+| 랩타임 | `CarIdxLastLapTime` · `CarIdxBestLapTime` | 섹터 타임 없음 |
+| 좌우 점유 | `CarLeftRight` | 상대 횡위치 없음 — 대수만 |
+| 내 차 | `Speed` · `RPM` · `Gear` · `FuelLevel` · `OnPitRoad` · `EngineWarnings`(리미터·수온·유온 경고) | |
+| 깃발 | `SessionFlags` / `CarIdxSessionFlags` (블루·블랙·미트볼·옐로·원 투 그린·체커) | |
+| 날씨 | `Precipitation` · `TrackWetness` · `AirTemp` · `TrackTempCrew` | |
+| **없음** | 덴트·충격·휠 탈락·공기압·타이어 온도/마모(피트에서만)·브레이크 온도·월드 좌표·섹터 깃발·페널티 메시지 | 그 값을 쓰는 콜은 쉰다 |
+
