@@ -298,6 +298,11 @@ namespace TeamRadio56.Core.Telemetry
             var raw = new byte[h.SessionInfoLen];
             if (!_mem.Read(h.SessionInfoOffset, raw, 0, raw.Length))
                 return;
+            // 읽는 동안 게임이 세션 정보를 다시 썼으면(갱신 번호가 바뀜) 반쯤 쓰인 글일 수 있다 — 다음 틱에
+            var update = new byte[4];
+            if (!_mem.Read(IRacingLayout.OffSessionInfoUpdate, update, 0, 4)
+                || BitConverter.ToInt32(update, 0) != h.SessionInfoUpdate)
+                return;
             string yaml = IRacingLayout.CStr(raw, 0, raw.Length);
             try
             {

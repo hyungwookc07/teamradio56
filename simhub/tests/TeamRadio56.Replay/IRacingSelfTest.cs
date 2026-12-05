@@ -217,6 +217,11 @@ namespace TeamRadio56.Replay
 
             public int LatestBuf { get; private set; }
 
+            public int InfoOffset
+            {
+                get { return _infoOff; }
+            }
+
             public int BufOffset(int i)
             {
                 return _bufOff[i];
@@ -624,6 +629,32 @@ namespace TeamRadio56.Replay
             VehicleInfo me = s != null ? s.PlayerScoring() : null;
             Check(torn == 1 && me != null && Math.Abs(me.LapDist - 0.75 * 4000) < 1,
                   "찢긴 읽기 → 다시 읽어 새 줄 (lap_dist " + (me != null ? me.LapDist : -1) + ")");
+
+            // 세션 정보를 읽는 도중 게임이 새로 썼다 — 반쯤 쓰인 글은 버리고 다음 틱에 새 정보
+            var ir2 = new FakeIRacing();
+            ir2.SetSessionInfo(Yaml("Practice", "unlimited", "unlimited", Gt3Field));
+            var reader2 = new IRacingReader(ir2.Mem, () => 0);
+            var w2 = new World(ir2);
+            foreach (CarDef d in Gt3Field)
+                w2.Cars.Add(new SimCar { Def = d });
+            w2.Write();
+            bool swapped = false;
+            ir2.Mem.AfterRead = (off, count) =>
+            {
+                if (!swapped && off == ir2.InfoOffset)
+                {
+                    swapped = true;
+                    ir2.SetSessionInfo(Yaml("Race", "10", "unlimited", Gt3Field));
+                }
+            };
+            Snapshot first = reader2.Poll();
+            ir2.Mem.AfterRead = null;
+            Check(swapped && first != null && !first.InSession && reader2.SessionInfo == null,
+                  "세션 정보 읽는 중 갱신 → 이번 글은 버림");
+            w2.Write();
+            Snapshot second = reader2.Poll();
+            Check(second != null && second.InSession && second.Session.SessionType == 10,
+                  "다음 틱에 새 세션 정보 (레이스)");
         }
 
         private static void MissingVars()
