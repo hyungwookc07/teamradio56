@@ -1,0 +1,489 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using TeamRadio56.Core.Dashboards;
+using TeamRadio56.Core.Update;
+
+namespace TeamRadio56.Replay
+{
+    /// <summary>
+    /// --dash-selftest [사이트 목록 사본]: Dashboards 모듈 — 사이트 목록(catalog.json) 읽기, DashTemplates 에
+    /// 설치(바뀐 파일만, 실패하면 되돌리기), 설치 기록과 상태, 컨트롤러 흐름. 네트워크는 가짜 다운로더,
+    /// 잠긴 파일은 FaultyFileOps 로 흉내 낸다. 목록 사본(simhub/tests/fixtures/dash_catalog_sample.json)은 simrut 이 실제로
+    /// 내는 파일을 그대로 복사한 것이라, 사이트와 플러그인이 같은 형식을 읽는지 본다.
+    /// </summary>
+    internal static class DashSelfTest
+    {
+        private static int _pass;
+        private static readonly List<string> Failures = new List<string>();
+        private static string _root;
+        private static readonly Uri CatalogUrl = new Uri("https://simracing-utils.pages.dev/dashboards/catalog.json");
+
+        public static int Run(string samplePath)
+        {
+            _root = Path.Combine(Path.GetTempPath(), "nightshift-dash-selftest-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(_root);
+            try
+            {
+                Section("목록 읽기", Catalog);
+                if (samplePath != null)
+                    Section("사이트가 내는 목록 사본 (" + Path.GetFileName(samplePath) + ")", () => Sample(samplePath));
+                Section("설치 — 새로, 같은 것 다시, 바뀐 파일만", Install);
+                Section("설치 — 이상한 zip 은 아무것도 쓰지 않음", BadZips);
+                Section("설치 — 바꾸다 실패하면 되돌림", Rollback);
+                Section("임시 파일 정리", Cleanup);
+                Section("설치 기록·상태", RecordsAndStatus);
+                Section("컨트롤러 (가짜 다운로더)", Controller);
+            }
+            finally
+            {
+                try { Directory.Delete(_root, true); } catch (Exception) { }
+            }
+
+            Console.WriteLine();
+            if (Failures.Count > 0)
+            {
+                Console.WriteLine($"❌ 대시보드 셀프테스트 실패 {Failures.Count}건 (통과 {_pass}건)");
+                foreach (string f in Failures)
+                    Console.WriteLine("   - " + f);
+                return 1;
+            }
+            Console.WriteLine($"✅ 대시보드 셀프테스트 {_pass}건 통과");
+            return 0;
+        }
+
+        // -- 목록 ----------------------------------------------------------------
+
+        private static string Entry(string slug, string folder, string sha, long size = 100, string url = null,
+                                    string extra = "")
+        {
+            return "{\"slug\":\"" + slug + "\",\"name\":\"" + slug + " dash\",\"summary\":{\"ko\":\"한국어\",\"en\":\"English\"},"
+                   + "\"url\":\"" + (url ?? "/dashboards/" + slug + "/" + folder + ".simhubdash") + "\","
+                   + "\"page\":{\"ko\":\"/ko/dashboards/" + slug + "/\",\"en\":\"/dashboards/" + slug + "/\"},"
+                   + "\"folder\":\"" + folder + "\",\"sha256\":\"" + sha + "\",\"size\":" + size + extra + "}";
+        }
+
+        private static string Cat(params string[] entries) =>
+            "{\"format\":1,\"series\":\"모르는 필드\",\"dashboards\":[" + string.Join(",", entries) + "]}";
+
+        private static readonly string ShaA = new string('a', 64);
+        private static readonly string ShaB = new string('b', 64);
+
+        private static void Catalog()
+        {
+            DashCatalog c = DashCatalog.Parse(Cat(
+                Entry("one", "One_Dash", ShaA, extra: ",\"min_plugin\":\"0.21.0\",\"variants\":[{\"w\":1}]"),
+                Entry("two", "Two Dash", ShaB.ToUpperInvariant())), CatalogUrl);
+            Check(c.Entries.Count == 2 && c.Skipped.Count == 0, "항목 2개 (모르는 필드는 무시)");
+            DashEntry one = c.Entries[0];
+            Check(one.Url.AbsoluteUri == "https://simracing-utils.pages.dev/dashboards/one/One_Dash.simhubdash",
+                  "파일 주소를 목록 주소 기준으로 품: " + one.Url);
+            Check(one.Page("ko").AbsoluteUri.EndsWith("/ko/dashboards/one/") && one.Page("en").AbsoluteUri.EndsWith("/dashboards/one/"),
+                  "페이지 주소 ko/en");
+            Check(one.Summary("ko") == "한국어" && one.Summary("en") == "English", "소개 ko/en");
+            Check(one.MinPlugin == "0.21.0" && c.Entries[1].MinPlugin == null, "min_plugin");
+            Check(c.Entries[1].Sha256 == ShaB && c.Entries[1].Folder == "Two Dash", "sha256 소문자로, 공백 있는 폴더 이름");
+
+            Throws(UpdateErrorKind.UnsupportedFormat,
+                () => DashCatalog.Parse("{\"format\":2,\"dashboards\":[]}", CatalogUrl), "형식 2는 읽지 않음");
+            Throws(UpdateErrorKind.BadManifest, () => DashCatalog.Parse("{\"format\":1,", CatalogUrl), "깨진 JSON");
+            Throws(UpdateErrorKind.BadManifest, () => DashCatalog.Parse("", CatalogUrl), "빈 응답");
+            Throws(UpdateErrorKind.BadManifest, () => DashCatalog.Parse(Cat(Entry("cut", "Cut", ShaA)).Substring(0, 60), CatalogUrl),
+                   "받다 끊긴 목록");
+            Throws(UpdateErrorKind.BadManifest, () => DashCatalog.Parse(Cat() + " {}", CatalogUrl), "닫힌 뒤 더 있음");
+            Throws(UpdateErrorKind.BadManifest, () => DashCatalog.Parse("[" + Cat() + "]", CatalogUrl), "배열은 목록이 아님");
+            Throws(UpdateErrorKind.BadManifest, () => DashCatalog.Parse("<html>오류</html>", CatalogUrl), "HTML 오류 화면");
+            c = DashCatalog.Parse("\uFEFF " + Cat(Entry("brace", "Brace", ShaA).Replace("English", "a } \\\" ] {"))
+                                  + "\n", CatalogUrl);
+            Check(c.Entries.Count == 1 && c.Entries[0].Summary("en") == "a } \" ] {",
+                  "문자열 안의 괄호·따옴표, 앞의 BOM, 끝 줄바꿈은 괜찮음");
+
+            c = DashCatalog.Parse(Cat(
+                Entry("ok", "Ok", ShaA),
+                Entry("other-host", "Other", ShaA, url: "https://evil.example/x.simhubdash"),
+                Entry("http", "Http", ShaA, url: "http://simracing-utils.pages.dev/dashboards/x.simhubdash"),
+                Entry("bad-sha", "BadSha", "1234"),
+                Entry("dotdot", "..", ShaA),
+                Entry("slash", "a/b", ShaA),
+                Entry("hidden", ".nightshift", ShaA),
+                Entry("reserved", "CON", ShaA),
+                Entry("trailing", "Dash.", ShaA),
+                Entry("zero", "Zero", ShaA, size: 0),
+                Entry("huge", "Huge", ShaA, size: DashCatalog.MaxDashBytes + 1),
+                Entry("BadSlug", "Slug", ShaA),
+                Entry("dup", "ok", ShaA),
+                Entry("oldver", "OldVer", ShaA, extra: ",\"min_plugin\":\"0.21\"")), CatalogUrl);
+            Check(c.Entries.Count == 1 && c.Entries[0].Slug == "ok", "이상한 항목은 그것만 빠짐 (남은 것: "
+                  + string.Join(",", c.Entries.Select(e => e.Slug)) + ")");
+            Check(c.Skipped.Count == 13, "빠진 이유 13개 (실제 " + c.Skipped.Count + ")");
+            Check(c.Skipped.Any(s => s.StartsWith("other-host:")) && c.Skipped.Any(s => s.StartsWith("http:")),
+                  "다른 호스트·다른 scheme 의 파일 주소는 뺌");
+            Check(c.Skipped.Any(s => s.StartsWith("dup:") && s.Contains("겹침")), "폴더가 겹치면(대소문자 무시) 뒤의 것을 뺌");
+        }
+
+        private static void Sample(string path)
+        {
+            DashCatalog c = DashCatalog.Parse(File.ReadAllText(path, Encoding.UTF8), CatalogUrl);
+            Check(c.Entries.Count > 0 && c.Skipped.Count == 0,
+                  "사본의 항목이 다 읽힘 (" + c.Entries.Count + "개, 뺀 것 " + string.Join("; ", c.Skipped) + ")");
+            foreach (DashEntry e in c.Entries)
+            {
+                Check(e.Url.Host == CatalogUrl.Host && e.Url.AbsolutePath.EndsWith(".simhubdash"),
+                      e.Slug + ": .simhubdash 주소 " + e.Url);
+                Check(e.Page("ko") != null && e.Page("en") != null && e.Summary("ko").Length > 0 && e.Summary("en").Length > 0,
+                      e.Slug + ": 페이지·소개 ko/en");
+            }
+        }
+
+        // -- 설치 ----------------------------------------------------------------
+
+        private static byte[] B(string s) => Encoding.UTF8.GetBytes(s);
+
+        private static string Zip(params (string name, string text)[] entries)
+        {
+            string path = Path.Combine(_root, Guid.NewGuid().ToString("N") + ".simhubdash");
+            using (var fs = new FileStream(path, FileMode.Create))
+            using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+                foreach (var (name, text) in entries)
+                {
+                    if (name.EndsWith("/"))
+                    {
+                        zip.CreateEntry(name);
+                        continue;
+                    }
+                    byte[] data = B(text);
+                    using (Stream s = zip.CreateEntry(name).Open())
+                        s.Write(data, 0, data.Length);
+                }
+            return path;
+        }
+
+        private static string NewDir(string name)
+        {
+            string d = Path.Combine(_root, name + "-" + Guid.NewGuid().ToString("N").Substring(0, 6));
+            Directory.CreateDirectory(d);
+            return d;
+        }
+
+        private static string Text(string path) => File.ReadAllText(path, Encoding.UTF8);
+
+        private static string[] Leftovers(string dir) =>
+            Directory.GetFiles(dir, "*", SearchOption.AllDirectories)
+                     .Where(f => f.EndsWith(DashInstaller.NewSuffix) || f.Contains(DashInstaller.OldSuffix)).ToArray();
+
+        private static void Install()
+        {
+            string templates = NewDir("templates");
+            string v1 = Zip(("Dash/", ""), ("Dash/Dash.djson", "{\"v\":1}"), ("Dash/Dash.djson.metadata", "{}"),
+                            ("Dash/_SHFonts/", ""), ("Dash/_SHFonts/Font.ttf", "font-1"), ("Dash/Dash.djson.png", "png-1"));
+            DashInstaller.Result r = DashInstaller.Install(v1, templates, "Dash");
+            string dir = Path.Combine(templates, "Dash");
+            Check(r.Changed == 4 && r.Total == 4, "새 설치: 파일 4개 (실제 " + r.Changed + "/" + r.Total + ")");
+            Check(Text(Path.Combine(dir, "Dash.djson")) == "{\"v\":1}" && Text(Path.Combine(dir, "_SHFonts", "Font.ttf")) == "font-1",
+                  "폴더 구조 그대로 (DashTemplates/Dash/_SHFonts/…)");
+            Check(r.DjsonSha256 == Sha256Util.OfBytes(B("{\"v\":1}")), "djson sha256 을 돌려줌");
+            Check(Leftovers(templates).Length == 0, "임시 파일 없음");
+
+            r = DashInstaller.Install(v1, templates, "Dash");
+            Check(r.Changed == 0 && r.Total == 4, "같은 것을 다시: 바뀐 파일 0");
+
+            File.WriteAllText(Path.Combine(dir, "user-notes.txt"), "사용자가 넣은 것");
+            string v2 = Zip(("Dash/Dash.djson", "{\"v\":2}"), ("Dash/Dash.djson.metadata", "{}"),
+                            ("Dash/_SHFonts/Font.ttf", "font-1"), ("Dash/Dash.djson.png", "png-2"));
+            var ops = new FaultyFileOps();
+            ops.Locked.Add(Path.Combine(dir, "_SHFonts", "Font.ttf"));   // SimHub 이 쥔 글꼴 — 같은 내용이라 안 건드림
+            r = DashInstaller.Install(v2, templates, "Dash", ops);
+            Check(r.Changed == 2, "업데이트: 바뀐 djson·png 만 (실제 " + r.Changed + ")");
+            Check(Text(Path.Combine(dir, "Dash.djson")) == "{\"v\":2}" && Text(Path.Combine(dir, "Dash.djson.png")) == "png-2",
+                  "새 내용");
+            Check(File.Exists(Path.Combine(dir, "user-notes.txt")), "zip 에 없는 파일은 지우지 않음");
+            Check(Leftovers(templates).Length == 0, "비킨 .nsold 를 지움");
+
+            // 폴더 이름의 대소문자가 zip 과 달라도 같은 폴더
+            string v3 = Zip(("dash/Dash.djson", "{\"v\":3}"));
+            Check(DashInstaller.Install(v3, templates, "Dash").Changed == 1 && Text(Path.Combine(dir, "Dash.djson")) == "{\"v\":3}",
+                  "zip 폴더 이름 대소문자 무시");
+        }
+
+        private static void BadZips()
+        {
+            string templates = NewDir("bad");
+            (string, string)[][] cases =
+            {
+                new[] { ("Dash/Dash.djson", "{}"), ("Other/x.txt", "x") },
+                new[] { ("Dash/Dash.djson", "{}"), ("loose.txt", "x") },
+                new[] { ("Dash/Dash.djson", "{}"), ("Dash/../evil.txt", "x") },
+                new[] { ("Dash/Dash.djson", "{}"), ("Dash/sub/../../evil.txt", "x") },
+                new[] { ("Dash/Dash.djson", "{}"), ("/Dash/abs.txt", "x") },
+                new[] { ("Dash/Dash.djson", "{}"), ("Dash/a:b.txt", "x") },
+                new[] { ("Dash/Dash.djson", "{}"), ("Dash/x.ttf.nsnew", "x") },
+                new[] { ("Dash/Other.djson", "{}") },
+            };
+            int i = 0;
+            foreach (var c in cases)
+            {
+                string z = Zip(c);
+                Throws(UpdateErrorKind.BadPackage, () => DashInstaller.Install(z, templates, "Dash"), "이상한 zip " + (++i));
+            }
+            Check(!Directory.Exists(Path.Combine(templates, "Dash")) && !File.Exists(Path.Combine(_root, "evil.txt")),
+                  "아무것도 쓰지 않았고 새로 만든 폴더도 남지 않음");
+            string notZip = Path.Combine(_root, "notzip.simhubdash");
+            File.WriteAllText(notZip, "이건 zip 이 아님");
+            Throws(UpdateErrorKind.BadPackage, () => DashInstaller.Install(notZip, templates, "Dash"), "zip 이 아닌 파일");
+            string ok = Zip(("Dash/Dash.djson", "{}"));
+            Throws(UpdateErrorKind.Io, () => DashInstaller.Install(ok, Path.Combine(templates, "nope"), "Dash"),
+                   "DashTemplates 가 없으면 만들지 않고 실패");
+            Throws(UpdateErrorKind.BadPackage, () => DashInstaller.Install(ok, templates, ".."), "폴더 이름 검사");
+        }
+
+        private static void Rollback()
+        {
+            string templates = NewDir("rollback");
+            string dir = Path.Combine(templates, "Dash");
+            string v1 = Zip(("Dash/Dash.djson", "old-djson"), ("Dash/Dash.djson.png", "old-png"), ("Dash/_SHFonts/F.ttf", "old-font"));
+            DashInstaller.Install(v1, templates, "Dash");
+            string v2 = Zip(("Dash/Dash.djson", "new-djson"), ("Dash/Dash.djson.png", "new-png"),
+                            ("Dash/_SHFonts/F.ttf", "new-font"), ("Dash/New.txt", "new-file"));
+
+            bool Intact() => Text(Path.Combine(dir, "Dash.djson")) == "old-djson"
+                             && Text(Path.Combine(dir, "Dash.djson.png")) == "old-png"
+                             && Text(Path.Combine(dir, "_SHFonts", "F.ttf")) == "old-font"
+                             && !File.Exists(Path.Combine(dir, "New.txt"));
+
+            // 바뀐 글꼴을 SimHub 이 쥐고 있다 — 비키기 실패 → 앞서 바꾼 것까지 되돌림
+            var ops = new FaultyFileOps();
+            ops.Locked.Add(Path.Combine(dir, "_SHFonts", "F.ttf"));
+            Throws(UpdateErrorKind.Io, () => DashInstaller.Install(v2, templates, "Dash", ops), "잠긴 글꼴이 바뀌면 실패");
+            Check(Intact(), "잠긴 파일 실패 → 원래 대시 그대로");
+            Check(Leftovers(templates).Length == 0, "되돌린 뒤 임시 파일 없음: " + string.Join(", ", Leftovers(templates)));
+
+            // 마지막 파일(새 파일) 자리에 넣기 실패
+            ops = new FaultyFileOps { FailMoveTo = d => d.EndsWith("New.txt") };
+            Throws(UpdateErrorKind.Io, () => DashInstaller.Install(v2, templates, "Dash", ops), "넣기 실패");
+            Check(Intact() && Leftovers(templates).Length == 0, "넣기 실패 → 그대로, 임시 파일 없음");
+
+            // 권한 없음
+            ops = new FaultyFileOps { FailMoveTo = d => d.EndsWith(".nsold"), Denied = true };
+            Throws(UpdateErrorKind.AccessDenied, () => DashInstaller.Install(v2, templates, "Dash", ops), "쓰기 권한 없음");
+            Check(Intact(), "권한 없음 → 그대로");
+
+            // 지난번에 지우지 못한 .nsold 가 잠겨 있으면 .nsold1 로 비킨다
+            string stale = Path.Combine(dir, "Dash.djson" + DashInstaller.OldSuffix);
+            File.WriteAllText(stale, "묵은 것");
+            ops = new FaultyFileOps();
+            ops.Locked.Add(stale);
+            DashInstaller.Result r = DashInstaller.Install(v2, templates, "Dash", ops);
+            Check(r.Changed == 4 && Text(Path.Combine(dir, "Dash.djson")) == "new-djson" && Text(Path.Combine(dir, "New.txt")) == "new-file",
+                  "잠긴 묵은 .nsold 를 피해 설치");
+            Check(File.Exists(stale) && !File.Exists(stale + "1"), "묵은 .nsold 는 남고(잠김), .nsold1 은 지워짐");
+
+            // 새로 설치하다 실패하면 만든 폴더도 치운다
+            string fresh = NewDir("fresh");
+            ops = new FaultyFileOps { FailMoveTo = d => d.EndsWith("Dash.djson") };
+            Throws(UpdateErrorKind.Io, () => DashInstaller.Install(v2, fresh, "Dash", ops), "새 설치 실패");
+            Check(!Directory.Exists(Path.Combine(fresh, "Dash")), "새 설치 실패 → 폴더 없음");
+        }
+
+        private static void Cleanup()
+        {
+            string templates = NewDir("cleanup");
+            string dir = Path.Combine(templates, "Dash");
+            Directory.CreateDirectory(Path.Combine(dir, "_SHFonts"));
+            foreach (string f in new[] { "Dash.djson", "Dash.djson.nsold", "Dash.djson.png.nsnew", "_SHFonts/F.ttf.nsold3",
+                                         "keep.nsoldx", "keep.txt" })
+                File.WriteAllText(Path.Combine(dir, f.Replace('/', Path.DirectorySeparatorChar)), f);
+            File.WriteAllText(Path.Combine(templates, "Other.djson.nsold"), "목록 밖");
+            int n = DashInstaller.CleanupLeftovers(templates, new[] { "Dash", "Missing", ".." });
+            Check(n == 3, "정리 3개 (실제 " + n + ")");
+            Check(File.Exists(Path.Combine(dir, "Dash.djson")) && File.Exists(Path.Combine(dir, "keep.nsoldx"))
+                  && File.Exists(Path.Combine(dir, "keep.txt")) && File.Exists(Path.Combine(templates, "Other.djson.nsold")),
+                  "대시 파일·비슷한 이름·목록 밖은 그대로");
+        }
+
+        // -- 기록·상태 -------------------------------------------------------------
+
+        private static DashEntry OneEntry(string folder, string zipSha)
+        {
+            return DashCatalog.Parse(Cat(Entry("one", folder, zipSha)), CatalogUrl).Entries[0];
+        }
+
+        private static void RecordsAndStatus()
+        {
+            string dir = NewDir("records");
+            string path = Path.Combine(dir, DashRecords.FileName);
+            Check(DashRecords.Load(path).Count == 0, "기록 파일이 없으면 빈 기록");
+            DashRecords.Save(path, new[]
+            {
+                new DashRecord { Folder = "Zed", Slug = "z", ZipSha256 = ShaA, DjsonSha256 = ShaB },
+                new DashRecord { Folder = "Alpha Dash", Slug = "a", ZipSha256 = ShaB, DjsonSha256 = ShaA },
+            });
+            File.AppendAllText(path, "깨진 줄\n..\tx\t" + ShaA + "\t" + ShaA + "\nOk\tx\tshort\t" + ShaA + "\n");
+            Dictionary<string, DashRecord> rec = DashRecords.Load(path);
+            Check(rec.Count == 2 && rec["alpha dash"].Slug == "a" && rec["Zed"].DjsonSha256 == ShaB,
+                  "저장·읽기 왕복, 깨진 줄은 무시, 폴더는 대소문자 무시");
+            Check(File.ReadAllLines(path)[1].StartsWith("Alpha Dash\t"), "폴더 이름 순으로 저장");
+            Check(!File.Exists(path + ".tmp"), "임시 파일 없음");
+
+            string templates = NewDir("status");
+            string zip = Zip(("Dash/Dash.djson", "{\"v\":1}"));
+            DashEntry e = OneEntry("Dash", ShaA);
+            Check(DashRecords.StatusOf(e, templates, null) == DashStatus.NotInstalled, "없으면 NotInstalled");
+            DashInstaller.Result r = DashInstaller.Install(zip, templates, "Dash");
+            var mine = new DashRecord { Folder = "Dash", Slug = "one", ZipSha256 = ShaA, DjsonSha256 = r.DjsonSha256 };
+            Check(DashRecords.StatusOf(e, templates, null) == DashStatus.Foreign, "기록 없이 있으면 Foreign (직접 넣은 것)");
+            Check(DashRecords.StatusOf(e, templates, mine) == DashStatus.Installed, "기록과 같으면 Installed");
+            Check(DashRecords.StatusOf(OneEntry("Dash", ShaB), templates, mine) == DashStatus.UpdateAvailable,
+                  "목록의 sha256 이 바뀌면 UpdateAvailable");
+            File.WriteAllText(DashInstaller.DjsonPath(templates, "Dash"), "{\"v\":1,\"edited\":true}");
+            Check(DashRecords.StatusOf(OneEntry("Dash", ShaB), templates, mine) == DashStatus.Modified,
+                  "djson 이 바뀌었으면 업데이트가 있어도 Modified (덮기 전에 묻게)");
+        }
+
+        // -- 컨트롤러 --------------------------------------------------------------
+
+        private static void Controller()
+        {
+            string templates = NewDir("ctl-templates");
+            string pluginDir = NewDir("ctl-plugin");
+            string work = Path.Combine(_root, "ctl-work");
+            string recordPath = Path.Combine(pluginDir, DashRecords.FileName);
+            var dl = new FakeDownloader();
+            string v1 = Zip(("Night/Night.djson", "{\"v\":1}"), ("Night/_SHFonts/F.ttf", "font"));
+            byte[] v1b = File.ReadAllBytes(v1);
+            string fileUrl = "https://simracing-utils.pages.dev/dashboards/night/Night.simhubdash";
+            void Publish(byte[] bytes, string extra = "")
+            {
+                dl.Files[CatalogUrl.AbsoluteUri] = B(Cat(Entry("night", "Night", Sha256Util.OfBytes(bytes), bytes.Length, extra: extra)));
+                dl.Files[fileUrl] = bytes;
+            }
+            Publish(v1b);
+            var ctl = new DashController(templates, recordPath, work, dl, CatalogUrl, "0.20.1-lite");
+
+            ctl.Install("night");
+            Check(ctl.State.Error == UpdateErrorKind.NotFound, "목록 전엔 설치할 것이 없음 (NotFound)");
+
+            ctl.Refresh();
+            Check(ctl.State.Error == null && ctl.State.Catalog.Entries.Count == 1 && ctl.State.CheckedAt != null,
+                  "목록 받기");
+            Check(ctl.State.Status["night"] == DashStatus.NotInstalled, "처음엔 NotInstalled");
+
+            ctl.Install("night");
+            Check(ctl.State.Error == null && ctl.State.InstalledSlug == "night", "설치 성공 (" + ctl.State.Error + ")");
+            Check(ctl.State.Status["night"] == DashStatus.Installed, "설치 뒤 Installed");
+            Check(File.Exists(Path.Combine(templates, "Night", "Night.djson")), "DashTemplates/Night/Night.djson");
+            Check(DashRecords.Load(recordPath).TryGetValue("Night", out DashRecord rec) && rec.Slug == "night"
+                  && rec.ZipSha256 == Sha256Util.OfBytes(v1b), "설치 기록");
+            Check(!Directory.Exists(work) || Directory.GetFiles(work).Length == 0, "받은 파일은 지움");
+            Check(!ctl.State.Busy, "끝나면 Busy 아님");
+
+            // 사이트가 대시를 고쳤다
+            string v2 = Zip(("Night/Night.djson", "{\"v\":2}"), ("Night/_SHFonts/F.ttf", "font"));
+            byte[] v2b = File.ReadAllBytes(v2);
+            Publish(v2b);
+            ctl.Refresh();
+            Check(ctl.State.Status["night"] == DashStatus.UpdateAvailable, "사이트가 바꾸면 UpdateAvailable");
+            ctl.Install("night");
+            Check(ctl.State.Status["night"] == DashStatus.Installed
+                  && Text(Path.Combine(templates, "Night", "Night.djson")) == "{\"v\":2}", "업데이트 설치");
+
+            // 받은 파일이 목록과 다르면 설치하지 않는다
+            Publish(v1b);
+            dl.Files[fileUrl] = v2b;    // 목록은 v1 인데 v2 가 온다 (같은 크기가 아닐 수도)
+            ctl.Refresh();
+            ctl.Install("night");
+            Check(ctl.State.Error == UpdateErrorKind.Integrity && ctl.State.ErrorSlug == "night", "해시·크기 불일치 → Integrity");
+            Check(Text(Path.Combine(templates, "Night", "Night.djson")) == "{\"v\":2}", "불일치면 설치된 것 그대로");
+            byte[] same = (byte[])v1b.Clone();
+            same[same.Length - 30] ^= 0x55;    // 같은 크기, 다른 내용
+            dl.Files[fileUrl] = same;
+            ctl.Install("night");
+            Check(ctl.State.Error == UpdateErrorKind.Integrity, "같은 크기 다른 내용 → Integrity");
+
+            // 사용자가 Dash Studio 에서 고쳤다
+            dl.Files[fileUrl] = v1b;
+            File.WriteAllText(Path.Combine(templates, "Night", "Night.djson"), "{\"v\":2,\"mine\":1}");
+            ctl.Refresh();
+            Check(ctl.State.Status["night"] == DashStatus.Modified, "고친 대시는 Modified");
+
+            // 오프라인이면 목록 받기 실패 — 받아 둔 목록은 그대로
+            dl.FailAll = true;
+            ctl.Refresh();
+            Check(ctl.State.Error == UpdateErrorKind.Network && ctl.State.Catalog != null
+                  && ctl.State.Status["night"] == DashStatus.Modified, "오프라인: Network, 앞 목록 유지");
+            dl.FailAll = false;
+
+            // 다른 slug 의 기록이 같은 폴더에 있으면 그 대시의 것이 아니다
+            DashRecords.Save(recordPath, new[] { new DashRecord { Folder = "Night", Slug = "someone-else", ZipSha256 = ShaA, DjsonSha256 = ShaA } });
+            ctl.Refresh();
+            Check(ctl.State.Status["night"] == DashStatus.Foreign, "다른 대시의 기록 → Foreign");
+
+            // 플러그인 버전
+            Publish(v1b, ",\"min_plugin\":\"0.21.0\"");
+            ctl.Refresh();
+            DashEntry e = ctl.State.Catalog.Entries[0];
+            Check(ctl.NeedsNewerPlugin(e), "0.20.1-lite < 0.21.0 → 새 플러그인 필요");
+            Check(!new DashController(templates, recordPath, work, dl, CatalogUrl, "0.21.0").NeedsNewerPlugin(e)
+                  && !ctl.NeedsNewerPlugin(OneEntry("Dash", ShaA)), "같은 버전·min_plugin 없음 → 필요 없음");
+
+            // 백그라운드: 하나가 도는 동안 다른 작업은 거절
+            dl.Gate = new ManualResetEventSlim(false);
+            int changed = 0;
+            ctl.Changed += () => Interlocked.Increment(ref changed);
+            Check(ctl.StartRefresh(), "StartRefresh 시작");
+            Check(ctl.State.Busy && ctl.State.BusySlug == null, "도는 동안 Busy");
+            Check(!ctl.StartInstall("night"), "도는 동안 다른 작업 거절");
+            dl.Gate.Set();
+            for (int i = 0; i < 200 && ctl.State.Busy; i++)
+                Thread.Sleep(10);
+            Check(!ctl.State.Busy && Volatile.Read(ref changed) >= 2, "끝나면 Busy 풀림, Changed 두 번 이상");
+            dl.Gate = null;
+        }
+
+        // -- 도우미 ----------------------------------------------------------------
+
+        private static void Section(string name, Action body)
+        {
+            int before = Failures.Count;
+            try
+            {
+                body();
+            }
+            catch (Exception ex)
+            {
+                Failures.Add(name + ": 예외 " + ex.GetType().Name + " — " + ex.Message
+                             + (Environment.GetEnvironmentVariable("SELFTEST_TRACE") == "1" ? "\n" + ex.StackTrace : ""));
+            }
+            Console.WriteLine((Failures.Count == before ? "  ✓ " : "  ✗ ") + name);
+        }
+
+        private static void Check(bool cond, string what)
+        {
+            if (cond)
+                _pass++;
+            else
+                Failures.Add(what);
+        }
+
+        private static void Throws(UpdateErrorKind kind, Action action, string what)
+        {
+            try
+            {
+                action();
+                Failures.Add(what + ": 예외가 나야 하는데 성공함");
+            }
+            catch (UpdateException ex) when (ex.Kind == kind)
+            {
+                _pass++;
+            }
+            catch (Exception ex)
+            {
+                Failures.Add(what + ": " + kind + " 기대, 실제 "
+                             + (ex is UpdateException ue ? ue.Kind.ToString() : ex.GetType().Name) + " — " + ex.Message);
+            }
+        }
+    }
+}

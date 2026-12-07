@@ -256,6 +256,14 @@ if ! "$RUNNER" --data-selftest data/replays; then
     fail=1
 fi
 
+# Dashboards 모듈 — 사이트 목록 읽기(simrut 이 내는 파일의 사본 simhub/tests/fixtures/dash_catalog_sample.json 포함),
+# DashTemplates 설치(바뀐 파일만, 실패하면 되돌리기), 설치 기록·상태, 컨트롤러. 가짜 다운로더, C#만
+echo
+echo "▶ 대시보드 셀프테스트 (목록 · 설치 · 되돌리기 · 기록)"
+if ! "$RUNNER" --dash-selftest simhub/tests/fixtures/dash_catalog_sample.json; then
+    fail=1
+fi
+
 # iRacing — 가짜 SDK 메모리(헤더·변수 표·세션 정보 YAML·값 줄 버퍼)를 틱마다 써 넣고 리더 → 엔진
 # (가상 시계) → 수락 콜까지 본다: 리더 상태·찢긴 읽기·없는 변수·YAML·페이즈·갭·녹화 왕복, 스타트
 # 스포터·레이스 중 좌우(게임 신호)·좌우 콜 끔·깃발·멀티클래스(예상 랩)·체커. 파이썬 단독 앱은

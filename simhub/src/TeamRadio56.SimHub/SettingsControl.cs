@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
 using TeamRadio56.Core.Config;
+using TeamRadio56.Core.Dashboards;
 using TeamRadio56.Core.Diagnostics;
 using TeamRadio56.Core.Logic;
 using TeamRadio56.Core.Telemetry;
@@ -78,6 +79,13 @@ namespace TeamRadio56.SimHub
         private readonly List<KeyValuePair<Nightshift.ExposedProperty, TextBlock>> _propValues =
             new List<KeyValuePair<Nightshift.ExposedProperty, TextBlock>>();
         private TextBlock _propCopied;
+        // 대시보드 탭 — 컨트롤러 상태가 바뀌면(참조가 달라지면) 목록을 다시 그린다
+        private TabItem _dashTab;
+        private StackPanel _dashList;
+        private TextBlock _dashStatus;
+        private Button _btnDashRefresh;
+        private DashState _dashDrawn;
+        private bool _dashAsked;
         // 팀라디오 탭 — 꺼져 있으면 설정 대신 짧은 안내만
         private StackPanel _radioBody;
         private TextBlock _radioOffNote;
@@ -222,6 +230,8 @@ namespace TeamRadio56.SimHub
                 Margin = new Thickness(0, 6, 0, 0),
             };
             tabs.Items.Add(Tab(L("sec_status"), BuildStatusTab));
+            _dashTab = Tab(L("tab_dash"), BuildDashTab);
+            tabs.Items.Add(_dashTab);
             _dataTab = Tab(L("tab_data"), BuildDataTab);
             tabs.Items.Add(_dataTab);
             tabs.Items.Add(Tab(L("tab_radio"), BuildRadioTab));
@@ -236,6 +246,7 @@ namespace TeamRadio56.SimHub
                 {
                     _tab = tabs.SelectedIndex;
                     RefreshProps();   // 데이터 탭을 열자마자 값이 보이게 (다음 타이머 틱까지 - 로 두지 않고)
+                    RefreshDash();    // 대시보드 탭을 처음 열면 목록을 받는다
                 }
             };
             root.Children.Add(tabs);
@@ -286,6 +297,206 @@ namespace TeamRadio56.SimHub
             buttons.Children.Add(MakeButton(L("btn_open_log"), () => OpenFile(FileLog.Path)));
             buttons.Children.Add(MakeButton(L("btn_open_settings"), () => OpenFile(SettingsStore.Path)));
             box.Children.Add(buttons);
+        }
+
+        /// <summary>
+        /// 대시보드 탭 — 사이트(simracing-utils)의 SimHub 대시를 DashTemplates 에 설치·업데이트. 목록은 탭을 처음
+        /// 열 때 받는다 (시작할 때는 받지 않는다). 기기마다 어떤 대시를 띄울지는 SimHub 에서 고른다 — 플러그인이
+        /// 할 수 있는 일이 아니다. 화면은 컨트롤러 상태(DashState)를 그대로 그린다.
+        /// </summary>
+        private void BuildDashTab(StackPanel root)
+        {
+            _dashDrawn = null;
+            root.Children.Add(new TextBlock
+            {
+                Text = L("dash_intro"),
+                Foreground = Fg,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 12, 0, 0),
+            });
+            DashController d = _plugin.Dashboards;
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+            _btnDashRefresh = (Button)MakeButton(L("btn_dash_refresh"), () =>
+            {
+                if (_plugin.Dashboards != null && _plugin.Dashboards.StartRefresh())
+                    RefreshDash();
+            });
+            buttons.Children.Add(_btnDashRefresh);
+            if (d != null)
+                buttons.Children.Add(MakeButton(L("btn_dash_folder"), () => OpenFile(d.TemplatesDir)));
+            root.Children.Add(buttons);
+            _dashStatus = new TextBlock
+            {
+                Foreground = Dim,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 6, 0, 0),
+            };
+            root.Children.Add(_dashStatus);
+            _dashList = new StackPanel();
+            root.Children.Add(_dashList);
+            if (d == null)
+            {
+                _btnDashRefresh.IsEnabled = false;
+                SetText(_dashStatus, L("dash_unavailable"), Off);
+            }
+        }
+
+        /// <summary>대시보드 탭이 보이면 상태를 그린다. 처음 열 때 한 번 목록을 받는다.</summary>
+        private void RefreshDash()
+        {
+            DashController d = _plugin.Dashboards;
+            if (d == null || _dashTab == null || _tabs == null || !ReferenceEquals(_tabs.SelectedItem, _dashTab))
+                return;
+            DashState st = d.State;
+            if (!_dashAsked && st.Catalog == null && !st.Busy && st.Error == null)
+            {
+                _dashAsked = true;
+                if (d.StartRefresh())
+                    st = d.State;
+            }
+            if (ReferenceEquals(st, _dashDrawn))
+                return;
+            _dashDrawn = st;
+            _btnDashRefresh.IsEnabled = !st.Busy;
+
+            if (!d.TemplatesDirExists)
+                SetText(_dashStatus, string.Format(L("dash_no_templates"), d.TemplatesDir), Off);
+            else if (st.Busy && st.BusySlug == null)
+                SetText(_dashStatus, L("dash_loading"), Dim);
+            else if (st.Error != null && st.ErrorSlug == null)
+                SetText(_dashStatus, string.Format(L("dash_failed_list"), DashError(st.Error.Value)), Off);
+            else if (st.Catalog != null)
+                SetText(_dashStatus, string.Format(L("dash_count"), st.Catalog.Entries.Count,
+                        st.CheckedAt.HasValue ? st.CheckedAt.Value.ToString("HH:mm") : "-"), Dim);
+            else
+                SetText(_dashStatus, "", Dim);
+
+            _dashList.Children.Clear();
+            if (st.Catalog == null)
+                return;
+            foreach (DashEntry e in st.Catalog.Entries)
+                DashRow(d, st, e);
+        }
+
+        /// <summary>대시 하나 — 이름(섹션 제목), 상태, 소개, [설치]·[사이트에서 보기], 진행·결과 한 줄.</summary>
+        private void DashRow(DashController d, DashState st, DashEntry e)
+        {
+            DashStatus status;
+            if (!st.Status.TryGetValue(e.Slug, out status))
+                status = DashStatus.NotInstalled;
+            StackPanel box = Section(_dashList, e.Name);
+
+            Brush brush;
+            string state = DashStatusText(status, out brush);
+            box.Children.Add(new TextBlock { Text = state, Foreground = brush, FontWeight = FontWeights.Bold });
+            box.Children.Add(new TextBlock
+            {
+                Text = e.Summary(Loc.Lang),
+                Foreground = Dim,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 0, 0),
+            });
+            if (d.NeedsNewerPlugin(e))
+                box.Children.Add(new TextBlock
+                {
+                    Text = string.Format(L("dash_needs_plugin"), e.MinPlugin),
+                    Foreground = Off,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 2, 0, 0),
+                });
+
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+            string label = status == DashStatus.UpdateAvailable ? L("btn_dash_update")
+                         : status == DashStatus.Installed ? L("btn_dash_reinstall")
+                         : L("btn_dash_install");
+            var install = (Button)MakeButton(label, () => InstallDash(e, status));
+            install.IsEnabled = !st.Busy && d.TemplatesDirExists;
+            buttons.Children.Add(install);
+            Uri page = e.Page(Loc.Lang);
+            if (page != null)
+                buttons.Children.Add(MakeButton(L("btn_dash_page"), () => OpenFile(page.AbsoluteUri)));
+            box.Children.Add(buttons);
+
+            string note = null;
+            Brush noteBrush = Dim;
+            if (st.Busy && st.BusySlug == e.Slug)
+                note = L("dash_installing");
+            else if (st.InstalledSlug == e.Slug)
+            {
+                note = L("dash_installed_note");
+                noteBrush = Ok;
+            }
+            else if (st.Error != null && st.ErrorSlug == e.Slug)
+            {
+                note = string.Format(L("dash_failed_install"), DashError(st.Error.Value));
+                noteBrush = Off;
+            }
+            if (note != null)
+                box.Children.Add(new TextBlock
+                {
+                    Text = note,
+                    Foreground = noteBrush,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 4, 0, 0),
+                });
+        }
+
+        private void InstallDash(DashEntry e, DashStatus status)
+        {
+            DashController d = _plugin.Dashboards;
+            if (d == null)
+                return;
+            // 사용자가 고친 대시, 직접 가져온 대시는 덮기 전에 묻는다
+            if (status == DashStatus.Modified && !Confirm(string.Format(L("dash_confirm_modified"), e.Name, e.Folder)))
+                return;
+            if (status == DashStatus.Foreign && !Confirm(string.Format(L("dash_confirm_foreign"), e.Name, e.Folder)))
+                return;
+            if (d.StartInstall(e.Slug))
+                RefreshDash();
+        }
+
+        private static string DashStatusText(DashStatus status, out Brush brush)
+        {
+            switch (status)
+            {
+                case DashStatus.Installed:
+                    brush = Ok;
+                    return L("dash_st_installed");
+                case DashStatus.UpdateAvailable:
+                    brush = Accent;
+                    return L("dash_st_update");
+                case DashStatus.Modified:
+                    brush = Off;
+                    return L("dash_st_modified");
+                case DashStatus.Foreign:
+                    brush = Dim;
+                    return L("dash_st_foreign");
+                default:
+                    brush = Dim;
+                    return L("dash_st_notinstalled");
+            }
+        }
+
+        private static string DashError(UpdateErrorKind kind)
+        {
+            switch (kind)
+            {
+                case UpdateErrorKind.Network:
+                    return L("dash_err_network");
+                case UpdateErrorKind.NotFound:
+                    return L("dash_err_notfound");
+                case UpdateErrorKind.BadManifest:
+                case UpdateErrorKind.UnsupportedFormat:
+                    return L("dash_err_format");
+                case UpdateErrorKind.Integrity:
+                    return L("dash_err_integrity");
+                case UpdateErrorKind.BadPackage:
+                    return L("dash_err_package");
+                case UpdateErrorKind.AccessDenied:
+                    return L("dash_err_denied");
+                default:
+                    return L("dash_err_io");
+            }
         }
 
         /// <summary>
@@ -897,6 +1108,7 @@ namespace TeamRadio56.SimHub
 
                 RefreshUpdate();
                 RefreshProps();
+                RefreshDash();
 
                 RecentCall[] calls = _plugin.RecentCallItems();
                 var lines = new string[calls.Length];

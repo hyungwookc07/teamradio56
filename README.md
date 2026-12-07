@@ -253,7 +253,8 @@ and `Nightshift.SimHub.dll` first.
 
 ## Settings
 
-The settings screen has four tabs: **Status** (connection and files),
+The settings screen has five tabs: **Status** (connection and files),
+**Dashboards** (install and update the site's SimHub dashboards),
 **Data** (every property Nightshift publishes to SimHub, with its live value),
 **Team radio** (an on/off switch, then every radio setting) and **Updates**.
 Changes are saved as you make them. Press **[Restart engine]** in the
@@ -265,6 +266,7 @@ explanation.
 | Section | Setting | Default | What it does |
 |---|---|---|---|
 | **Status** tab: **Connection** | [Open log], [Open settings file] | | Which shared memory it reads; the log file, the settings file. |
+| **Dashboards** tab | [Refresh list], [Open DashTemplates folder], per dashboard [Install] / [Update] / [Reinstall], [View on the site] | | The SimHub dashboards published on the simrut site. Installs into SimHub's `DashTemplates` folder after checking the file; asks before overwriting a dashboard you edited or added yourself. Pick which device shows which dashboard in SimHub. |
 | **Data** tab | | | Each `Nightshift.*` property with its current value and meaning, refreshed every second. Click a name to copy it for a dashboard or overlay. |
 | **Team radio** tab | Team radio on | off on a fresh install (on after an update) | Turning it on offers to download the voice pack if there is none. Off = no radio engine and no sound; the radio settings below and the voice pack button on the Updates tab are hidden. Overlay properties such as the spotter and positions still update. |
 | **Radio status** | [Test speak] | | Sound check; the last calls. |
@@ -411,13 +413,15 @@ runs while you drive.
 
 - Your telemetry stays on your PC. Nothing about your driving is sent
   anywhere.
-- The only time the plugin goes online is the update check and downloads.
-  It reads a small text file through the simrut site (`simracing-utils.pages.dev`)
-  and, when you press an update button, downloads the plugin or voice pack. The
-  site only redirects to this project's GitHub Releases, where the files are. No
+- The only time the plugin goes online is the update check, the dashboard
+  list and downloads. It reads a small text file through the simrut site
+  (`simracing-utils.pages.dev`) and, when you press an update button, downloads
+  the plugin or voice pack. The site only redirects to this project's GitHub
+  Releases, where the files are. Opening the **Dashboards** tab reads the site's
+  dashboard list, and **[Install]** downloads that dashboard from the site. No
   account or login is used.
 - Untick **Check on startup** and it never goes online unless you press a
-  button.
+  button or open the Dashboards tab.
 
 ---
 

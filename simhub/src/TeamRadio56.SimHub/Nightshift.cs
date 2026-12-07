@@ -35,6 +35,9 @@ using HttpDownloader = TeamRadio56.Core.Update.HttpDownloader;
 using UpdateController = TeamRadio56.Core.Update.UpdateController;
 using UpdateService = TeamRadio56.Core.Update.UpdateService;
 using UpdateState = TeamRadio56.Core.Update.UpdateState;
+using DashCatalog = TeamRadio56.Core.Dashboards.DashCatalog;
+using DashController = TeamRadio56.Core.Dashboards.DashController;
+using DashRecords = TeamRadio56.Core.Dashboards.DashRecords;
 
 namespace TeamRadio56.SimHub
 {
@@ -110,6 +113,10 @@ namespace TeamRadio56.SimHub
 
         /// <summary>업데이트 확인·설치 (설정 화면이 쓴다). 초기화 실패 시 null.</summary>
         public UpdateController Updater { get { return _updater; } }
+
+        private DashController _dashboards;
+        /// <summary>Dashboards 모듈 — 대시보드 탭이 쓴다. 플러그인 폴더를 모르면 null.</summary>
+        public DashController Dashboards { get { return _dashboards; } }
 
         /// <summary>설정 — SimHub 좌측 메뉴에서 편집, DLL 옆 파일에 저장.</summary>
         public PluginSettings Settings { get; private set; }
@@ -316,6 +323,7 @@ namespace TeamRadio56.SimHub
             CleanupUpdateLeftovers();
             // 엔진 초기화보다 먼저 — 이후 단계가 실패해도 설정 화면에서 업데이트는 할 수 있게
             InitUpdater();
+            InitDashboards();
 
             string layoutError = Rf2SharedMemoryReader.VerifyLayout();
             _layoutOk = layoutError == null;
@@ -403,6 +411,35 @@ namespace TeamRadio56.SimHub
             catch (Exception ex)
             {
                 FileLog.Warn("업데이트 잔여 파일 정리 실패 (무시): " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 대시보드 모듈 — SimHub 폴더의 DashTemplates 에 사이트의 SimHub 대시를 설치·업데이트한다. 시작할 때는
+        /// 아무것도 받지 않는다: 대시보드 탭을 처음 열 때 목록을 받는다.
+        /// </summary>
+        private void InitDashboards()
+        {
+            try
+            {
+                string dir = PluginDirectory();
+                if (dir == null)
+                {
+                    FileLog.Warn("플러그인 폴더를 알 수 없어 대시보드 기능을 끕니다");
+                    return;
+                }
+                _dashboards = new DashController(
+                    System.IO.Path.Combine(dir, "DashTemplates"),
+                    System.IO.Path.Combine(dir, DashRecords.FileName),
+                    System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nightshift-dashboards"),
+                    new HttpDownloader { UserAgent = "nightshift/" + Version },
+                    new Uri(DashCatalog.DefaultUrl),
+                    Version);
+            }
+            catch (Exception ex)
+            {
+                _dashboards = null;
+                FileLog.Error("대시보드 기능 초기화 실패 (플러그인은 그대로 동작)", ex);
             }
         }
 

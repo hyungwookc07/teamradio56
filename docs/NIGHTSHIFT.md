@@ -2,7 +2,8 @@
 
 teamradio56 플러그인을 Nightshift 대시보드 시리즈의 SimHub 플러그인으로 키운다. 무전은 Nightshift 의
 일부가 되고, 대시보드가 쓰는 계산 값과 대시 설치·업데이트가 더해진다. 이 문서는 구조와 순서를 정한다.
-**지금: 1단계(이름과 틀)와 2단계(Data 모듈)의 첫 값까지 코드에 들어갔다** — 아래 "순서".
+**지금: 1단계(이름과 틀), 2단계(Data 모듈)의 첫 값, 3단계(Dashboards 모듈)의 설치·업데이트까지 코드에
+들어갔다** — 아래 "순서".
 
 ## 정한 것
 
@@ -27,8 +28,8 @@ simhub/src/
   TeamRadio56.SimHub
     Nightshift.cs             플러그인 클래스 (예전 TeamRadio56Plugin.cs)
     설정 화면                  탭: 상태 · 대시보드 · 데이터 · 팀라디오 · 업데이트
-                              (지금은 상태 · 데이터 · 팀라디오 · 업데이트. 대시보드는 그 모듈과 함께.
-                              데이터 탭은 낸 속성 전부의 지금 값 — SimHub에 내는 목록과 같은 목록)
+                              (다 들어갔다. 데이터 탭은 낸 속성 전부의 지금 값 — SimHub에 내는 목록과
+                              같은 목록. 대시보드 탭은 아래 Dashboards)
 ```
 
 규칙:
@@ -101,14 +102,31 @@ simhub/src/
 
 ### Dashboards
 
-- 사이트가 빌드할 때 `https://simracing-utils.pages.dev/dashboards/catalog.json` 을 만든다. 대시마다 slug,
-  이름, 시리즈, 해상도, 파일 주소, sha256, 크기, 필요하면 `min_plugin`(아래)이 들어간다. SimHub 형식만 싣는다.
-- 플러그인은 목록을 받아 설치·업데이트·삭제를 한다. 설치는 받기 → sha256 확인 → `SafeZip` 으로
-  `DashTemplates` 에 풀기 순서다. 받기와 해시 확인은 `Update/` 의 것을 쓴다.
-- **버전 번호 대신 해시를 쓴다.** 파일이 바뀌면 해시가 바뀌고, 그게 업데이트다.
-- **플러그인이 설치한 대시만 건드린다.** 설치 기록(해시)을 남기고, 사용자가 고친 대시(기록과 해시가
-  다름)는 덮어쓰기 전에 묻는다.
-- 화면 크기는 해상도별 판을 따로 두고 설치할 때 고른다. 대시 하나가 모든 화면에 맞추지 않는다.
+**들어간 것** (`Core/Dashboards/`, 설정 화면의 대시보드 탭):
+
+- 사이트가 빌드할 때 `https://simracing-utils.pages.dev/dashboards/catalog.json` 을 만든다 (simrut
+  `site/scripts/catalog.mjs`). 대시마다 slug, 이름, 소개(ko/en), 파일 주소, 사이트 페이지(ko/en), DashTemplates
+  폴더, sha256, 크기, 필요하면 `min_plugin`. SimHub 형식만 싣는다. 형식 번호 `format: 1`.
+- 플러그인(`DashCatalog`)은 형식 번호가 1이 아니거나 JSON 이 끝까지 오지 않았으면 목록 전체를 읽지 않고, 항목
+  하나가 이상하면(폴더 이름, sha256, 크기 0·64 MB 초과, 목록과 다른 scheme·호스트의 파일 주소, 앞 항목과 겹치는
+  폴더) 그 항목만 뺀다. 폴더 이름은 영숫자로 시작하는 영숫자·공백·`_ . -` 만, Windows 예약 이름 아님.
+- 설치(`DashInstaller`): 받기 → 크기·sha256 확인 → zip 항목이 전부 `<폴더>/` 아래이고 `<폴더>/<폴더>.djson` 이
+  있는지 → `DashTemplates/<폴더>` 에 **바뀐 파일만** `.nsnew` 로 다 쓴 뒤, 파일마다 원래 것을 `.nsold` 로 비키고
+  제자리에 넣는다. 하나라도 실패하면 바꾼 것을 전부 되돌려 반쯤 설치된 대시를 남기지 않는다. 내용이 같은 파일
+  (SimHub 이 쥐고 있을 수 있는 글꼴)은 건드리지 않고, zip 에 없는 파일은 지우지 않는다. 남은 `.nsnew`·`.nsold*`
+  는 다음 목록 받기 때 정리한다.
+- **버전 번호 대신 해시를 쓴다.** 플러그인 폴더의 `nightshift_dashboards.txt` 에 폴더마다 slug, 설치한 zip 의
+  sha256, 설치 직후 `.djson` 의 sha256 을 적는다. 상태: 설치 안 됨 / 설치됨 / 업데이트 있음(목록의 sha256 이
+  다름) / 고친 흔적 있음(`.djson` 이 기록과 다름) / 이미 있음(기록 없이 폴더가 있음 — 직접 가져온 것). 뒤의
+  둘은 덮어쓰기 전에 묻는다.
+- 목록은 대시보드 탭을 처음 열 때(와 [목록 새로고침]) 받는다. 시작할 때는 받지 않는다. 기기마다 어떤 대시를
+  띄울지는 SimHub 에서 고른다 (공개 API 가 없다).
+- 테스트: `teamradio56-replay --dash-selftest simhub/tests/fixtures/dash_catalog_sample.json` (replay-check 가 돌린다).
+  `simhub/tests/fixtures/dash_catalog_sample.json` 은 simrut 이 실제로 내는 목록의 사본이다 — 목록 형식을 넓히면 사본도 새로
+  복사해 플러그인이 읽는지 본다.
+
+아직 아닌 것: 삭제, 시작할 때 업데이트 알림, 해상도별 판 고르기(화면 크기는 해상도별 판을 따로 두고 설치할 때
+고른다 — 대시 하나가 모든 화면에 맞추지 않는다. 목록에 `variants` 같은 필드를 더해서).
 
 **대시를 올릴 때 플러그인은 다시 내지 않는다.** 대시를 더하거나 고치면 사이트만 다시 배포하고, 깔린
 플러그인은 다음에 목록을 받을 때 새 대시와 바뀐 해시를 본다. 플러그인을 다시 내야 하는 때는 대시가
@@ -127,9 +145,12 @@ simhub/src/
 
 PC 에서 확인할 것:
 
-- `DashTemplates` 경로와 폴더 이름 규칙 (`.simhubdash` 는 `<이름>/<이름>.djson` 폴더를 zip 한 것)
+- `DashTemplates` 경로 — 플러그인은 SimHub 폴더(플러그인 DLL 옆)의 `DashTemplates` 로 본다. 없으면 만들지
+  않고 탭에 경로와 함께 알린다
 - 파일로 넣은 대시가 더블클릭 임포트와 같게 보이는지 (`.djson.metadata`, 썸네일, 글꼴 `_SHFonts/`)
-- 파일을 바꾼 뒤 SimHub 재시작 없이 새 버전이 뜨는지. 재시작이 필요하면 설치 뒤 그렇게 안내한다
+- 파일을 바꾼 뒤 SimHub 재시작 없이 새 버전이 뜨는지. 지금은 설치 뒤 "안 보이면 SimHub 을 다시 시작" 안내
+- 대시를 열기만 해도 SimHub 이 `.djson` 을 다시 쓰는지 — 그러면 "고친 흔적"이 잘못 뜬다
+- 업데이트 때 SimHub 이 쥔 파일(글꼴 등)이 바뀌면 실패하고 되돌리는지, 그 안내가 맞는지
 
 ### Update
 
@@ -201,6 +222,7 @@ PC 에서 확인할 것:
    — 지난 틱을 기억하지 않는 값 셋(`Car.Class` `Fuel.Pct` `PitLimiter`)이 들어갔다. 다음은 SimHub GameData·
    GameRawData 를 Core 로 넘기는 길(가상 에너지, 다른 게임), 그다음 랩마다 재는 값(`Energy.PerLap` …).
 3. **Dashboards 모듈.** 사이트의 `catalog.json` 과 대시 탭. SimHub 용 Nightshift 휠 대시가 생기면 같이.
+   — 목록·설치·업데이트·고친 대시 묻기가 들어갔다. PC 확인(위)이 남았고, 삭제·해상도별 판은 아직.
 4. **저장소 정리.** 파이썬 레퍼런스 앱과 음성 팩 도구를 `radio/` 아래로, `Logic/` 을 `Radio/` 로,
    README 첫 화면을 Nightshift 로. 경로를 쓰는 CI·도구(`verify/`, `tools/gen_*`, 워크플로)를 같이 고친다.
 5. (필요할 때) 매니페스트의 DLL 목록을 읽는 업데이터.

@@ -1,0 +1,69 @@
+{
+ "format": 1,
+ "dashboards": [
+  {
+   "slug": "ipad-hud",
+   "name": "Race HUD (iPad)",
+   "summary": {
+    "ko": "아이패드를 두 번째 화면으로 쓰는 SimHub 대시보드. 순위와 상대 순위, 랩타임과 섹터, 연료·에너지, 타이어와 손상을 한 화면에 모았습니다.",
+    "en": "A SimHub dashboard that makes an iPad the second screen: standings, relative, lap times and sectors, fuel and energy, tyres and damage on one page."
+   },
+   "url": "/dashboards/ipad-hud/Race_HUD_iPad.simhubdash",
+   "page": {
+    "ko": "/ko/dashboards/ipad-hud/",
+    "en": "/dashboards/ipad-hud/"
+   },
+   "folder": "Race_HUD_iPad",
+   "sha256": "27ea93eb81a0a6c01e959dca239a7b48aa7bd753d98cb875697c2d35793c6962",
+   "size": 499613
+  },
+  {
+   "slug": "iphone-flags",
+   "name": "Flags (iPhone)",
+   "summary": {
+    "ko": "모니터 위 아이폰에 띄우는 깃발 화면. 깃발이 오르면 화면 전체가 그 색이 되고, 평소엔 타는 차의 메이커 로고가 뜹니다.",
+    "en": "A flag screen for an iPhone above the monitor: the whole screen turns the flag's colour, and at rest it shows the maker's logo of the car you drive."
+   },
+   "url": "/dashboards/iphone-flags/Flags_iPhone.simhubdash",
+   "page": {
+    "ko": "/ko/dashboards/iphone-flags/",
+    "en": "/dashboards/iphone-flags/"
+   },
+   "folder": "Flags_iPhone",
+   "sha256": "6d150a07b325bac2533e3f9b417ca60a03675a0f509813bd9cbd5ba20e29af88",
+   "size": 150021
+  },
+  {
+   "slug": "iphone-matrix",
+   "name": "LED Matrix (iPhone)",
+   "summary": {
+    "ko": "모니터 위 아이폰을 iFlag 두 개로. 왼쪽은 기어, 오른쪽은 깃발·스포터·순위를 글자 없이 색 덩어리로 보여 줍니다.",
+    "en": "An iPhone above the monitor as two iFlags: the gear on the left, flag, spotter and position on the right as blocks of colour."
+   },
+   "url": "/dashboards/iphone-matrix/LED_Matrix_iPhone.simhubdash",
+   "page": {
+    "ko": "/ko/dashboards/iphone-matrix/",
+    "en": "/dashboards/iphone-matrix/"
+   },
+   "folder": "LED_Matrix_iPhone",
+   "sha256": "1a8f22e044ef943803e9d6127965c297ddf3b731ec9e2866425ff057b5abc358",
+   "size": 123507
+  },
+  {
+   "slug": "nightshift-ipad",
+   "name": "Nightshift iPad",
+   "summary": {
+    "ko": "Nightshift 시리즈의 아이패드 SimHub 화면. 순위표와 상대 순위, 델타·랩·섹터, 트랙 맵, 에너지와 피트 계획, 완주 판정, 날씨, 타이어와 손상을 보이는 차 그림을 휠과 같은 모양(대괄호로 나눈 칸, 경고할 때 켜지는 깎인 모서리, 라임 박스 안의 델타)으로 모았습니다.",
+    "en": "The Nightshift series' iPad screen for SimHub: standings and relative, delta, laps and sectors, track map, energy, pit plan and finish, weather, a car drawing that shows tyres and damage, in the wheel's look: bracketed cells, cut corners that light to warn, the delta in a lime box."
+   },
+   "url": "/dashboards/nightshift-ipad/Nightshift_iPad.simhubdash",
+   "page": {
+    "ko": "/ko/dashboards/nightshift-ipad/",
+    "en": "/dashboards/nightshift-ipad/"
+   },
+   "folder": "Nightshift_iPad",
+   "sha256": "de6eeac5a46acee4a0f24af0bba22aa4b0efbbc0c2903f069b5827d98a3edd12",
+   "size": 368111
+  }
+ ]
+}

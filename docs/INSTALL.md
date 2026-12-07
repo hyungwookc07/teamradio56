@@ -52,8 +52,8 @@ LMU 1.2부터는 게임이 직접 공유 메모리로 데이터를 내줘요. te
 3. SimHub을 켜면 **새 플러그인을 활성화할지 묻는 창**이 떠요. **Nightshift**에
    체크하세요. 창이 안 뜨면 SimHub **Settings → Plugins**에서 직접 켜면 돼요.
 4. SimHub **왼쪽 메뉴에 Nightshift**가 생기면 성공이에요. 누르면 설정 화면이 열려요.
-   연결 램프는 **상태** 탭, 대시보드에 쓰는 값은 **데이터** 탭, 무전 설정은 **팀라디오** 탭, 업데이트는
-   **업데이트** 탭에 있어요.
+   연결 램프는 **상태** 탭, 사이트의 대시보드 설치는 **대시보드** 탭, 대시보드에 쓰는 값은 **데이터** 탭,
+   무전 설정은 **팀라디오** 탭, 업데이트는 **업데이트** 탭에 있어요.
 
 > 무전은 Nightshift 대시보드 시리즈의 SimHub 플러그인 **Nightshift** 안에 있어요. 예전 버전에서는
 > **teamradio56**으로 보였어요. 업데이트하면 SimHub이 켤지 한 번 더 묻고, 설정은 그대로 이어져요.
@@ -120,8 +120,9 @@ LMU 1.2부터는 게임이 직접 공유 메모리로 데이터를 내줘요. te
   `Nightshift.SimHub.dll`을 먼저 지우세요.
 - **삭제**: SimHub을 끄고 SimHub 폴더에서 `Nightshift.Core.dll`, `Nightshift.SimHub.dll`
   (그리고 남아 있다면 `Nightshift.*.dll.old*`, 예전 이름 `TeamRadio56.*.dll`·`TeamRadio56.*.dll.old*`,
-  `teamradio56_backup.txt`, `teamradio56_update` 폴더), `teamradio56.settings.txt`,
-  `teamradio56.log`, `audio_cache` 폴더를 지우면 돼요.
+  `teamradio56_backup.txt`, `teamradio56_update` 폴더, `nightshift_dashboards.txt`), `teamradio56.settings.txt`,
+  `teamradio56.log`, `audio_cache` 폴더를 지우면 돼요. 대시보드 탭으로 설치한 대시는 SimHub의 대시보드라
+  그대로 남아요 — 필요 없으면 SimHub Dash Studio에서 지우세요.
 
 > 예전에 파이썬 단독 실행판을 쓰면서 LMU Steam 시작 옵션에 `launch_with_lmu.bat`을
 > 넣었다면 지우세요. 그대로 두면 무전이 두 번(서로 다른 목소리로) 나올 수 있어요.

@@ -20,6 +20,8 @@
     <Reference Include="System.Numerics" />
     <!-- 업데이터: 릴리스 zip 풀기 (ZipArchive만 쓴다 — ZipFile/FileSystem 불필요) -->
     <Reference Include="System.IO.Compression" />
+    <!-- 대시보드 목록(catalog.json) 읽기 — DataContractJsonSerializer (net8 은 기본 포함) -->
+    <Reference Include="System.Runtime.Serialization" />
   </ItemGroup>
 
 </Project>
