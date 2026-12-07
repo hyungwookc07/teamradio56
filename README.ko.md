@@ -247,7 +247,8 @@ Nightshift 플러그인은 SimHub 안에서 바로 업데이트할 수 있어요
 SimHub Dash Studio 오버레이에 쓸 수 있는 프로퍼티를 제공해요(모두 `Nightshift.` 아래에 있어요).
 `Nightshift.Radio.LastCall`(마지막 무전 텍스트), `Radio.LastCallAgeSec`(말한 뒤 지난
 초), `Spotter.Left` / `Spotter.Right`, `Race.GapAheadSec` / `Race.GapBehindSec`, `Race.ClassPosition`,
-`Radio.HasDamage` 등이에요. Nightshift로 이름을 바꾸기 전에는 `TeamRadio56Plugin.` 아래에 다른 이름으로
+`Radio.HasDamage`, 그리고 대시보드용 `Car.Class`(Hypercar, LMP2, LMP3, GTE, GT3)·`Fuel.Pct`·`PitLimiter`
+등이에요. Nightshift로 이름을 바꾸기 전에는 `TeamRadio56Plugin.` 아래에 다른 이름으로
 있었어요. 그 이름으로 만든 오버레이는 새 이름으로 바꿔야 해요. 완성된 대시보드는 들어 있지 않아서 직접 만들어야 해요.
 전체 목록은 [simhub/README.md](simhub/README.md#오버레이-simhub-프로퍼티)의 오버레이
 절에 있어요.

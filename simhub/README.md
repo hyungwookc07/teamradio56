@@ -780,7 +780,8 @@ C# 멘트 풀(`PhraseLines.Generated.cs`, en만)이 voice_lines와 같은지는
 플러그인이 Dash Studio/LED에서 쓸 수 있는 프로퍼티를 노출한다
 (`Nightshift.이름`으로 보임 — 접두사는 SimHub이 플러그인 클래스 이름으로 붙인다). 스포터·순위·갭은 무전 엔진과
 별도로 공유 메모리에서 직접 계산되므로 5Hz로 즉답하고, **팀라디오를 꺼도 계속 나온다**. `Radio.*`는 무전 엔진이
-내는 값이라 팀라디오가 꺼져 있으면 비어 있다(문자열 `""`, 경과 초 -1, bool false).
+내는 값이라 팀라디오가 꺼져 있으면 비어 있다(문자열 `""`, 경과 초 -1, bool false). 아래 표 끝의 `Car.Class`·`Fuel.Pct`·
+`PitLimiter`는 대시보드용 Data 모듈 값이다. 이것들은 모르면 -1·0 대신 **null**이라, 대시에서 `-`로 두기 쉽다.
 
 | 프로퍼티 | 타입 | 의미 |
 |---|---|---|
@@ -792,6 +793,9 @@ C# 멘트 풀(`PhraseLines.Generated.cs`, en만)이 voice_lines와 같은지는
 | `Spotter.NearestAheadM` / `Spotter.NearestBehindM` | double | 앞/뒤 최근접 실존 차 거리 m (없으면 -1) |
 | `Race.GapAheadSec` / `Race.GapBehindSec` | double | 동클래스 앞/뒤 시간 갭 (없으면 -1) |
 | `Race.Position` / `Race.ClassPosition` | int | 전체 / 클래스 순위 |
+| `Car.Class` | string / null | 내 차 클래스 계열 `Hypercar` `LMP2` `LMP3` `GTE` `GT3` — 게임 클래스 문자열을 무전과 같은 규칙으로 묶는다. 모르는 클래스(iRacing GTP 등)는 null |
+| `Fuel.Pct` | double / null | 연료 % (남은 연료 / 탱크 용량, 0.1 단위). 용량을 모르면 null |
+| `PitLimiter` | bool / null | 피트 리미터 (LMU·rF2 `mSpeedLimiter`, iRacing 엔진 경고 비트). 내 차 텔레메트리가 없으면 null |
 
 **이름이 바뀌었다 (Nightshift 첫 버전).** 예전 `TeamRadio56Plugin.` 프로퍼티로 만든 오버레이는 새 이름으로 고쳐야 한다:
 `LastRadio`→`Radio.LastCall`, `LastRadioAgeSec`→`Radio.LastCallAgeSec`, `LastRadioDropped`→`Radio.LastCallDropped`,

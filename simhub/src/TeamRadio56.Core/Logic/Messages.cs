@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using TeamRadio56.Core.Telemetry;
 
 namespace TeamRadio56.Core.Logic
 {

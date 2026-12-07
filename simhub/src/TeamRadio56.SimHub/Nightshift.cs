@@ -28,6 +28,7 @@ using PhraseLines = TeamRadio56.Core.Logic.PhraseLines;
 using RadioVoice = TeamRadio56.Core.Logic.RadioVoice;
 using RecentCall = TeamRadio56.Core.Logic.RecentCall;
 using SpeakResult = TeamRadio56.Core.Logic.SpeakResult;
+using DashData = TeamRadio56.Core.Data.DashData;
 using OverlayState = TeamRadio56.Core.Logic.OverlayState;
 using AudioPack = TeamRadio56.Core.Update.AudioPack;
 using HttpDownloader = TeamRadio56.Core.Update.HttpDownloader;
@@ -94,6 +95,8 @@ namespace TeamRadio56.SimHub
         private readonly object _appliedGate = new object();
         // 오버레이 프로퍼티용 실시간 상태 — 공유 메모리에서 직접
         private readonly OverlayState _overlay = new OverlayState();
+        // Data 모듈 — 대시용 계산 값, 공유 메모리에서 직접 (팀라디오와 무관)
+        private readonly DashData _data = new DashData();
         private DateTime _nextPoll = DateTime.MinValue;
         private bool _wasConnected;
         private bool _layoutOk;
@@ -666,6 +669,14 @@ namespace TeamRadio56.SimHub
             _overlay.Update(snap, alongside, invert);
         }
 
+        private void UpdateData(Snapshot snap)
+        {
+            if (!_reader.Connected || snap == null)
+                _data.Reset();
+            else
+                _data.Update(snap);
+        }
+
         /// <summary>
         /// Dash Studio/LED 등에서 쓸 프로퍼티 노출. 이름은 "Nightshift.이름"으로 보인다 (클래스 이름이 앞머리).
         /// Radio.* 는 무전 엔진이 낸 것이라 팀라디오가 꺼져 있으면 비거나 false. Spotter.*·Race.* 는 엔진과
@@ -688,6 +699,18 @@ namespace TeamRadio56.SimHub
             this.AttachDelegate("Race.GapBehindSec", () => _overlay.GapBehindSec);
             this.AttachDelegate("Race.Position", () => _overlay.Position);
             this.AttachDelegate("Race.ClassPosition", () => _overlay.ClassPosition);
+            AttachDataProperties();
+        }
+
+        /// <summary>
+        /// Data 모듈 속성 — 모르면 null (오버레이 속성의 -1·0 과 다르다). 지금은 지난 틱을 기억하지 않는
+        /// 값만: 차 클래스 계열, 연료 %, 피트 리미터. 목록은 docs/NIGHTSHIFT.md 의 Data 절.
+        /// </summary>
+        private void AttachDataProperties()
+        {
+            this.AttachDelegate("Car.Class", () => _data.CarClass);
+            this.AttachDelegate("Fuel.Pct", () => _data.FuelPct);
+            this.AttachDelegate("PitLimiter", () => _data.PitLimiter);
         }
 
         private RecentCall LastCall()
@@ -928,6 +951,7 @@ namespace TeamRadio56.SimHub
         {
             Snapshot snap = _reader.Poll();
             UpdateOverlay(snap);
+            UpdateData(snap);
             Record(snap);
 
             if (_reader.Connected != _wasConnected)

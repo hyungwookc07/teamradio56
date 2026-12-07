@@ -283,7 +283,8 @@ For SimHub Dash Studio overlays, the plugin provides properties (all under `Nigh
 `Nightshift.Radio.LastCall` (the last call as text),
 `Radio.LastCallAgeSec` (seconds since it was said), `Spotter.Left` /
 `Spotter.Right`, `Race.GapAheadSec` / `Race.GapBehindSec`, `Race.ClassPosition` and
-`Radio.HasDamage`. Before the Nightshift rename they were under `TeamRadio56Plugin.`
+`Radio.HasDamage`, and for dashboards `Car.Class` (Hypercar, LMP2, LMP3, GTE, GT3),
+`Fuel.Pct` and `PitLimiter`. Before the Nightshift rename they were under `TeamRadio56Plugin.`
 with other names; an overlay built on those needs the new ones. No ready-made
 dashboard is included; you build your own. The
 full list is in the overlay section of [simhub/README.md](simhub/README.md#오버레이-simhub-프로퍼티)

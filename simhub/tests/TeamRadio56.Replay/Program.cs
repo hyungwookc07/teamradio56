@@ -76,6 +76,8 @@ namespace TeamRadio56.Replay
                     return IRacingSelfTest.Run();
                 else if (args[i] == "--settings-selftest")
                     return SettingsSelfTest.Run();
+                else if (args[i] == "--data-selftest")
+                    return DataSelfTest.Run(i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[i + 1] : null);
                 else if (args[i] == "--lmu-native-dump" && i + 1 < args.Length)
                     return LmuNativeSelfTest.DumpNative(args[i + 1], ArgValue(args, "--extended"), FindOut(args));
                 else if (args[i] == "--rf2-dump" && i + 2 < args.Length)
@@ -129,6 +131,7 @@ namespace TeamRadio56.Replay
                     + " | --fuzz-eval <cases.jsonl> [--out f]"
                     + " | --class-check <classes_in.tsv> [--out f]"
                     + " | --update-selftest | --voice-selftest | --settings-selftest | --iracing-selftest"
+                    + " | --data-selftest [리플레이 폴더]"
                     + " | --dump-voice-table [--out f] | --pack-state-check <폴더>"
                     + " | --lmu-native-dump <native.bin> [--extended ext.bin] [--out f]"
                     + " | --rf2-dump <scoring.bin> <telemetry.bin> [--extended ext.bin] [--out f]"

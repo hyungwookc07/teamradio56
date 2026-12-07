@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using TeamRadio56.Core.Telemetry;
 
 namespace TeamRadio56.Core.Logic
 {

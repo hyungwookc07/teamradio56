@@ -1,9 +1,8 @@
 using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
-using TeamRadio56.Core.Telemetry;
 
-namespace TeamRadio56.Core.Logic
+namespace TeamRadio56.Core.Telemetry
 {
     /// <summary>
     /// vehicle_class.py 포팅 — 차량 클래스 문자열(mVehicleClass)을 계열로 묶는 단일 출처.

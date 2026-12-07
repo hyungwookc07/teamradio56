@@ -2,7 +2,7 @@
 
 teamradio56 플러그인을 Nightshift 대시보드 시리즈의 SimHub 플러그인으로 키운다. 무전은 Nightshift 의
 일부가 되고, 대시보드가 쓰는 계산 값과 대시 설치·업데이트가 더해진다. 이 문서는 구조와 순서를 정한다.
-**지금: 1단계(이름과 틀)까지 코드에 들어갔다** — 아래 "순서".
+**지금: 1단계(이름과 틀)와 2단계(Data 모듈)의 첫 값까지 코드에 들어갔다** — 아래 "순서".
 
 ## 정한 것
 
@@ -17,9 +17,10 @@ teamradio56 플러그인을 Nightshift 대시보드 시리즈의 SimHub 플러�
 ```
 simhub/src/
   TeamRadio56.Core            SimHub 무관 (net48 + net8). DLL 이름은 유지 — 아래 "이름"
-    Telemetry/                공유 메모리 → Snapshot. 모든 모듈이 같이 쓴다 (지금 그대로)
+    Telemetry/                공유 메모리 → Snapshot. 모든 모듈이 같이 쓴다. 클래스 계열(VehicleClass)도
+                              여기 — 무전과 Data 가 같이 쓰므로 Logic/ 에서 옮겼다
     Logic/                    Radio 모듈 = 지금의 무전 엔진. 폴더 이름은 4단계에서 Radio/ 로
-    Data/                     새로: 대시보드용 계산 값
+    Data/                     대시보드용 계산 값 (DashData)
     Dashboards/               새로: 사이트 목록 → DashTemplates 설치·업데이트
     Update/                   플러그인 자체 업데이트 + 음성 팩 (지금 그대로)
     Config/ Diagnostics/      설정 파일, 로그 (지금 그대로)
@@ -62,17 +63,35 @@ simhub/src/
 - SimHub 의 LMU 원시 값(GameRawData) — 가상 에너지처럼 지금 리더(Telemetry/)가 읽지 않는 것
 - 자체 Snapshot — LMU·rF2·iRacing 공유 메모리에서 이미 읽는 값
 
-첫 후보는 Nightshift iPad 가 JS 로 계산하는 것들이다 (이름은 안):
+**들어간 것 — 지난 틱을 기억하지 않는 값** (`Core/Data/DashData.cs`, 자체 Snapshot 만으로 계산):
+
+| 속성 | 뜻 | 모르면 |
+|---|---|---|
+| `Car.Class` | 내 차 클래스 계열 `Hypercar` `LMP2` `LMP3` `GTE` `GT3` — 무전과 같은 `VehicleClass` 규칙 | 모르는 클래스, 세션 밖 → null |
+| `Fuel.Pct` | 남은 연료 / 탱크 용량 × 100, 0.1 단위, 100 에서 자름 | 용량 0, 연료 음수·NaN → null |
+| `PitLimiter` | LMU·rF2 `mSpeedLimiter`, iRacing 엔진 경고의 리미터 비트 | 내 차 텔레메트리 없음 → null |
+
+- 오버레이 속성(-1·0 으로 모름을 나타냄)과 달리 null 을 낸다. 값은 다 계산한 뒤 한 번에 바꿔, 읽는 쪽이
+  지우고 채우는 사이를 보지 않게 한다.
+- 테스트: `teamradio56-replay --data-selftest data/replays` (replay-check 가 돌린다). 만든 스냅샷의 경우들,
+  리플레이 전부의 범위, 아는 리플레이(traffic_class_hyper → Hypercar, traffic_class_lmp3 → LMP3,
+  race_full → GT3 이고 연료 % 가 줄어든다)에서 실제로 채워지는지.
+- 아직 자체 리더가 읽는 게임(LMU·rF2·iRacing)에서만 나온다. 다른 게임은 null 이다. SimHub GameData
+  (`PitLimiterOn`, `MaxFuel` …)를 합치는 일은 아래 남은 후보와 같이 한다.
+- iRacing 의 GTP 는 `VehicleClass` 가 계열로 묶지 않아 null 이다. 무전의 클래스 규칙과 파이썬 대조
+  (`tools/class_check.py`)가 걸려 있어, 넓힐 때는 그쪽과 같이 고친다.
+
+**남은 후보** — Nightshift iPad 가 JS 로 계산하는 것들이다 (이름은 안):
 
 | 속성 | 뜻 | 지금 대시가 하는 일 |
 |---|---|---|
 | `Energy.Pct` | 가상 에너지 % | 원시 값이 분수인지 퍼센트인지 판별 |
 | `Energy.PerLap` `Energy.LapsLeft` | 결승선마다 잰 랩당 에너지, 남은 랩 | 줄을 지날 때의 값을 `root[]` 에 저장해 계산 |
-| `Fuel.Pct` `Fuel.LapsLeft` | MaxFuel 기준 %, 믿을 만할 때만 남은 랩 | LMU 가 주행 중에도 보내는 0 값 거르기 |
+| `Fuel.LapsLeft` | 믿을 만할 때만 남은 랩 (`Fuel.Pct` 는 들어감) | LMU 가 주행 중에도 보내는 0 값 거르기 |
 | `Race.LapsLeft` `Race.TotalLaps` | 랩제는 남은 랩, 시간제는 추정 | 남은 시간과 랩타임으로 추정 |
 | `Finish.Margin` `Finish.StopsDue` | 완주 때 남는(모자란) 랩, 남은 피트 횟수 | 위 값들을 합쳐 계산 |
-| `PitLimiter` | SimHub 값과 LMU 원시 값을 합친 것 | 두 값을 OR |
-| `EngineOn` | 시동 | 여러 표기(0, false, "False" …) 비교 |
+| `PitLimiter` | (들어감, 자체 리더 값) 다른 게임용으로 SimHub `PitLimiterOn` 과 합치기 | 두 값을 OR |
+| `EngineOn` | 시동 — Snapshot 에 없다. SimHub `EngineStarted` 나 rF2 `mIgnitionStarter` | 여러 표기(0, false, "False" …) 비교 |
 
 - 값을 모르면 null 을 낸다. 추측해서 채우지 않는다.
 - 랩당 에너지는 한 바퀴를 온전히 본 랩만 센다. 중간에 본 랩, 충전이 낀 랩은 빼고, 세션이 바뀌면(랩이
@@ -122,7 +141,8 @@ PC 에서 확인할 것:
   예전 `TeamRadio56Plugin.LastRadio` 같은 속성이 이제 `Nightshift.…` 로 보인다.
   - 지금 속성: `Connected`, `InSession`, `Radio.LastCall` `Radio.LastCallAgeSec` `Radio.LastCallDropped`
     `Radio.HasDamage` `Radio.HasFuelIssue`, `Spotter.Left` `Spotter.Right` `Spotter.NearestAheadM`
-    `Spotter.NearestBehindM`, `Race.GapAheadSec` `Race.GapBehindSec` `Race.Position` `Race.ClassPosition`.
+    `Spotter.NearestBehindM`, `Race.GapAheadSec` `Race.GapBehindSec` `Race.Position` `Race.ClassPosition`,
+    Data 모듈의 `Car.Class` `Fuel.Pct` `PitLimiter`.
     `EngineMode`(늘 `builtin`)는 뺐다. 옛 이름과의 대응은 `simhub/README.md` 의 오버레이 절.
   - 이름 안의 점이 SimHub 에서 그대로 되는지는 PC 에서 확인한다. 안 되면 `Nightshift.RadioLastCall` 처럼 붙인다.
     Data 모듈 속성(`Energy.Pct` …)도 같은 결과를 따른다.
@@ -144,6 +164,8 @@ PC 에서 확인할 것:
    — 코드에 들어갔다. 새 설치는 팀라디오 꺼짐, 켤 때 음성 팩을 받을지 묻기까지. 버전은 아직 올리지 않았고,
    PC 확인(탭 모양, 점 든 속성 이름, 다시 켜기 창, 스위치, 새 설치 흐름)이 남았다.
 2. **Data 모듈.** 위 첫 후보와 리플레이 테스트. 그다음 Nightshift iPad 를 이 속성으로 옮겨 바인딩을 줄인다.
+   — 지난 틱을 기억하지 않는 값 셋(`Car.Class` `Fuel.Pct` `PitLimiter`)이 들어갔다. 다음은 SimHub GameData·
+   GameRawData 를 Core 로 넘기는 길(가상 에너지, 다른 게임), 그다음 랩마다 재는 값(`Energy.PerLap` …).
 3. **Dashboards 모듈.** 사이트의 `catalog.json` 과 대시 탭. SimHub 용 Nightshift 휠 대시가 생기면 같이.
 4. **저장소 정리.** 파이썬 레퍼런스 앱과 음성 팩 도구를 `radio/` 아래로, `Logic/` 을 `Radio/` 로,
    README 첫 화면을 Nightshift 로. 경로를 쓰는 CI·도구(`verify/`, `tools/gen_*`, 워크플로)를 같이 고친다.
