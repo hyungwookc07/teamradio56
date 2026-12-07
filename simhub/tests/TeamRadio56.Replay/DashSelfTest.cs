@@ -362,6 +362,7 @@ namespace TeamRadio56.Replay
             }
             Publish(v1b);
             var ctl = new DashController(templates, recordPath, work, dl, CatalogUrl, "0.20.1-lite");
+            Check(ctl.State.Installed == 0, "기록 없으면 설치 0개");
 
             ctl.Install("night");
             Check(ctl.State.Error == UpdateErrorKind.NotFound, "목록 전엔 설치할 것이 없음 (NotFound)");
@@ -379,6 +380,9 @@ namespace TeamRadio56.Replay
                   && rec.ZipSha256 == Sha256Util.OfBytes(v1b), "설치 기록");
             Check(!Directory.Exists(work) || Directory.GetFiles(work).Length == 0, "받은 파일은 지움");
             Check(!ctl.State.Busy, "끝나면 Busy 아님");
+            Check(ctl.State.Installed == 1, "설치 뒤 설치 1개 (실제 " + ctl.State.Installed + ")");
+            Check(new DashController(templates, recordPath, work, dl, CatalogUrl, "0.20.1-lite").State.Installed == 1,
+                  "다시 켜면 목록을 받지 않고도 설치 1개 (기록 + djson)");
 
             // 사이트가 대시를 고쳤다
             string v2 = Zip(("Night/Night.djson", "{\"v\":2}"), ("Night/_SHFonts/F.ttf", "font"));
@@ -441,6 +445,11 @@ namespace TeamRadio56.Replay
                 Thread.Sleep(10);
             Check(!ctl.State.Busy && Volatile.Read(ref changed) >= 2, "끝나면 Busy 풀림, Changed 두 번 이상");
             dl.Gate = null;
+
+            // 사용자가 DashTemplates 에서 폴더를 지웠다 — 기록만 남은 대시는 설치로 세지 않는다
+            Directory.Delete(Path.Combine(templates, "Night"), true);
+            Check(new DashController(templates, recordPath, work, dl, CatalogUrl, "0.20.1-lite").State.Installed == 0,
+                  "폴더를 지우면 설치 0개 (기록만 남음)");
         }
 
         // -- 도우미 ----------------------------------------------------------------

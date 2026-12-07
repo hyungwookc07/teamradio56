@@ -213,9 +213,9 @@ only.
 3. **Check the sound.** Press **[Test speak]** under **Radio status** on the
    **Team radio** tab. You
    should hear *"Box box, box box."* in your default Windows audio device.
-4. **Drive.** Once you are in a session in LMU, the lamp on the **Status** tab turns
-   to **● LMU connected** (instead of **○ waiting for game**). The line under
-   it says where the data comes from: **Data: LMU built-in shared memory**
+4. **Drive.** Once you are in a session in LMU, the connection lamp at the top right of the
+   settings screen turns to **● LMU connected** (instead of **○ waiting for game**). The **Game**
+   tile on the **Status** tab says where the data comes from: **Data: LMU built-in shared memory**
    (no DLL needed) or **Data: rF2 Shared Memory Map Plugin (DLL)**. Live
    position, lap and fuel, together with the most recent radio calls (up to
    eight), appear under **Radio status** on the **Team radio** tab.
@@ -253,7 +253,7 @@ and `Nightshift.SimHub.dll` first.
 
 ## Settings
 
-The settings screen has five tabs: **Status** (connection and files),
+The settings screen has five tabs: **Status** (a summary tile per module — click one to go to its tab — and the files),
 **Dashboards** (install and update the site's SimHub dashboards),
 **Data** (every property Nightshift publishes to SimHub, with its live value),
 **Team radio** (an on/off switch, then every radio setting) and **Updates**.
@@ -265,7 +265,7 @@ explanation.
 
 | Section | Setting | Default | What it does |
 |---|---|---|---|
-| **Status** tab: **Connection** | [Open log], [Open settings file] | | Which shared memory it reads; the log file, the settings file. |
+| **Status** tab | Summary tiles (Game, Dashboards, Team radio, Updates), [Open log], [Open settings file] | | The connected game and which shared memory it reads, how many dashboards are installed and whether they have updates, whether team radio is on and its last call, the plugin version. Click a tile to go to its tab; a tile with something to tell lights its top-right corner. |
 | **Dashboards** tab | [Refresh list], [Open DashTemplates folder], per dashboard [Install] / [Update] / [Reinstall], [View on the site] | | The SimHub dashboards published on the simrut site. Installs into SimHub's `DashTemplates` folder after checking the file; asks before overwriting a dashboard you edited or added yourself. Pick which device shows which dashboard in SimHub. |
 | **Data** tab | | | Each `Nightshift.*` property with its current value and meaning, refreshed every second. Click a name to copy it for a dashboard or overlay. |
 | **Team radio** tab | Team radio on | off on a fresh install (on after an update) | Turning it on offers to download the voice pack if there is none. Off = no radio engine and no sound; the radio settings below and the voice pack button on the Updates tab are hidden. Overlay properties such as the spotter and positions still update. |

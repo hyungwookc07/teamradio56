@@ -24,6 +24,8 @@ namespace TeamRadio56.Core.Dashboards
         public string ErrorSlug { get; internal set; }
         /// <summary>방금 설치한 대시 — 화면이 "설치했습니다"를 보이게.</summary>
         public string InstalledSlug { get; internal set; }
+        /// <summary>설치 기록이 있고 djson 이 DashTemplates 에 그대로 있는 대시 수 — 목록 없이도 안다 (상태 탭 요약).</summary>
+        public int Installed { get; internal set; }
 
         internal DashState Copy() => (DashState)MemberwiseClone();
     }
@@ -58,6 +60,7 @@ namespace TeamRadio56.Core.Dashboards
             _downloader = downloader;
             _catalogUrl = catalogUrl;
             _pluginVersion = pluginVersion;
+            _state.Installed = CountInstalled();
         }
 
         public DashState State => _state;
@@ -128,6 +131,7 @@ namespace TeamRadio56.Core.Dashboards
                 error = ue.Kind;
                 FileLog.Warn("대시보드 목록을 받지 못함: " + ue.Message);
             }
+            int installed = CountInstalled();
             Finish(s =>
             {
                 if (error == null)
@@ -138,6 +142,7 @@ namespace TeamRadio56.Core.Dashboards
                 }
                 s.Error = error;
                 s.ErrorSlug = null;
+                s.Installed = installed;
             });
         }
 
@@ -199,6 +204,7 @@ namespace TeamRadio56.Core.Dashboards
                     catch (Exception) { }
                 }
             }
+            int installed = CountInstalled();
             Finish(s =>
             {
                 if (status != null)
@@ -206,6 +212,7 @@ namespace TeamRadio56.Core.Dashboards
                 s.Error = error;
                 s.ErrorSlug = error == null ? null : slug;
                 s.InstalledSlug = error == null ? slug : null;
+                s.Installed = installed;
             });
         }
 
@@ -223,6 +230,23 @@ namespace TeamRadio56.Core.Dashboards
                 map[e.Slug] = DashRecords.StatusOf(e, _templatesDir, rec);
             }
             return map;
+        }
+
+        /// <summary>기록이 있고 그 djson 이 아직 있는 대시 수. 기록을 못 읽으면 0.</summary>
+        private int CountInstalled()
+        {
+            try
+            {
+                int n = 0;
+                foreach (DashRecord r in DashRecords.Load(_recordPath).Values)
+                    if (File.Exists(DashInstaller.DjsonPath(_templatesDir, r.Folder)))
+                        n++;
+                return n;
+            }
+            catch (Exception)
+            {
+                return 0;
+            }
         }
 
         private static DashEntry Find(DashCatalog catalog, string slug)

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 using TeamRadio56.Core.Config;
@@ -23,15 +24,18 @@ namespace TeamRadio56.SimHub
     /// 문자열은 전부 Loc(ko/en)을 거친다 — 화면 언어를 바꾸면 즉시 재조립.
     /// 항목 설명은 늘 보이는 회색 글씨 대신 마우스를 올렸을 때 툴팁으로 (ⓘ 표시가 있는 곳).
     /// 상태·경고·눌러야 할 안내는 그대로 보인다.
-    /// 모듈마다 탭 하나 (상태 · 팀라디오 · 업데이트). 대시보드·데이터 탭은 그 모듈이 생길 때 붙인다.
+    /// 탭: 상태(모듈마다 요약 칸) · 대시보드 · 데이터 · 팀라디오 · 업데이트.
+    /// 모양은 Nightshift 대시 시리즈와 같다 (Theme.cs) — 검정 바탕, 잘린 모서리 칸, 라임 하나.
+    /// 칸의 잘린 모서리는 그 칸에 알릴 것이 있을 때만 켠다 (업데이트 있음 라임, 주의 호박색, 실패 빨강).
     /// </summary>
     public class SettingsControl : UserControl
     {
-        private static readonly Brush Fg = Brushes.Gainsboro;
-        private static readonly Brush Dim = new SolidColorBrush(Color.FromRgb(0x90, 0x96, 0x9C));
-        private static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(0x4F, 0xC3, 0xF7));
-        private static readonly Brush Ok = new SolidColorBrush(Color.FromRgb(0x81, 0xC7, 0x84));
-        private static readonly Brush Off = new SolidColorBrush(Color.FromRgb(0xE5, 0x73, 0x73));
+        private static readonly Brush Fg = NsTheme.Ink;
+        private static readonly Brush Dim = NsTheme.Dim;
+        private static readonly Brush Accent = NsTheme.Lime;
+        private static readonly Brush Ok = NsTheme.Mint;
+        private static readonly Brush Warn = NsTheme.Amber;
+        private static readonly Brush Off = NsTheme.Red;
         // 툴팁을 단 패널의 배경. 배경이 없는(null) 패널은 자식 위에서만 마우스가 걸려, 라벨 칸의 빈 곳·
         // 글자와 ⓘ 사이 여백·라벨과 컨트롤 사이를 지날 때 툴팁이 닫혔다가 새 자리에서 다시 뜬다
         // (깜빡이며 튄다). 투명으로라도 칠하면 패널 전체가 툴팁 영역이 된다
@@ -48,7 +52,6 @@ namespace TeamRadio56.SimHub
         // 요소를 새 패널에 붙이면 예외를 던져, 재조립(언어 전환)이 실패한다
         private TextBlock _connection = new TextBlock();
         private TextBlock _status = new TextBlock();
-        private TextBlock _source = new TextBlock();
         private TextBlock _recent = new TextBlock();
         private TextBlock _engineState = new TextBlock();
         // 엔진 상태 블록(글 + ⓘ)과 그 툴팁(음성 팩 폴더 경로) — 매초 갱신이라 글이 바뀔 때만 손댄다
@@ -62,6 +65,8 @@ namespace TeamRadio56.SimHub
 
         // 업데이트 섹션 — Build마다 새로 만든다 (상태는 플러그인의 UpdateController에)
         private TextBlock _updBanner;
+        private CutPanel _bannerBox;
+        private TextBlock _bannerSlashes;
         private TextBlock _updVersions;
         private TextBlock _updAudio;
         private TextBlock _updStatus;
@@ -74,6 +79,12 @@ namespace TeamRadio56.SimHub
         private int _tab;
         private TabControl _tabs;
         private TabItem _updTab;
+        private TabItem _radioTab;
+        // 상태 탭의 요약 칸 — 매초 Refresh 가 채운다
+        private HomeTile _tileGame;
+        private HomeTile _tileDash;
+        private HomeTile _tileRadio;
+        private HomeTile _tileUpdate;
         // 데이터 탭 — 낸 속성마다 지금 값 칸 (탭이 보일 때만 새로 읽는다)
         private TabItem _dataTab;
         private readonly List<KeyValuePair<Nightshift.ExposedProperty, TextBlock>> _propValues =
@@ -166,32 +177,29 @@ namespace TeamRadio56.SimHub
 
         private void Build()
         {
-            // 위: 제목·언어·버전·업데이트 배너 (어느 탭에서나 보인다). 아래: 모듈별 탭
-            var root = new DockPanel { Margin = new Thickness(14, 10, 14, 0) };
+            // 위: 워드마크·게임 연결·언어, 알림 띠 (어느 탭에서나 보인다). 아래: 모듈별 탭.
+            // 바탕은 SimHub 테마와 상관없이 Nightshift 검정 — 글자색을 밝게 박아 두는 화면이라 바탕도 여기서 정한다
+            var root = new DockPanel { Margin = new Thickness(20, 16, 20, 0) };
             var top = new StackPanel();
             DockPanel.SetDock(top, Dock.Top);
             root.Children.Add(top);
 
-            var header = new StackPanel { Orientation = Orientation.Horizontal };
-            // 제목 + ⓘ — 무엇을 하는 플러그인인지는 호버로, 늘 보이는 줄은 버전만.
-            // 투명 배경: 글자와 ⓘ 사이 여백도 툴팁 영역이 되게 (HitArea 주석 참고)
-            var title = new StackPanel
+            var header = new DockPanel { LastChildFill = true };
+            // 오른쪽: 게임 연결 · 화면 언어 (바꾸면 화면을 즉시 다시 그린다)
+            var right = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                Background = HitArea,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 2, 0, 0),
             };
-            var titleText = new TextBlock
+            DockPanel.SetDock(right, Dock.Right);
+            _connection = new TextBlock
             {
-                Text = "Nightshift",
-                FontSize = 20,
-                FontWeight = FontWeights.Bold,
-                Foreground = Accent,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 18, 0),
             };
-            title.Children.Add(titleText);
-            title.Children.Add(InfoMark());
-            Tip(title, L("app_hint"), titleText);
-            header.Children.Add(title);
-            // 화면 언어 전환 — 헤더 우측, 바꾸면 화면을 즉시 다시 그린다
+            right.Children.Add(_connection);
             var langCombo = MakeCombo(PluginSettings.UiLanguageChoices,
                 S != null ? S.UiLanguage : "ko", v =>
                 {
@@ -201,40 +209,84 @@ namespace TeamRadio56.SimHub
                     RebuildLater();   // 콤보 이벤트가 끝난 뒤 새 언어로 재조립
                 }, v => v == "ko" ? "한국어" : "English");
             ((FrameworkElement)langCombo).Width = 100;
-            ((FrameworkElement)langCombo).Margin = new Thickness(16, 4, 0, 0);
-            header.Children.Add(langCombo);
-            top.Children.Add(header);
+            right.Children.Add(langCombo);
+            header.Children.Add(right);
 
-            top.Children.Add(new TextBlock
+            // 왼쪽: NIGHTSHIFT //// ⓘ — 무엇을 하는 플러그인인지는 호버로, 늘 보이는 줄은 버전만.
+            // 투명 배경: 글자와 ⓘ 사이 여백도 툴팁 영역이 되게 (HitArea 주석 참고)
+            var brand = new StackPanel();
+            var title = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Background = HitArea,
+            };
+            var titleText = new TextBlock
+            {
+                Text = NsTheme.Spaced("NIGHTSHIFT"),
+                FontFamily = NsTheme.Display,
+                FontSize = 24,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Fg,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            AutomationProperties.SetName(titleText, "Nightshift");
+            title.Children.Add(titleText);
+            TextBlock mark = NsTheme.Slashes(4, Accent, 20);
+            mark.Margin = new Thickness(10, 0, 2, 0);
+            title.Children.Add(mark);
+            title.Children.Add(InfoMark());
+            Tip(title, L("app_hint"), titleText);
+            brand.Children.Add(title);
+            brand.Children.Add(new TextBlock
             {
                 Text = string.Format(L("version"), Nightshift.Version),
                 Foreground = Dim,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 2, 0, 4),
+                FontFamily = NsTheme.Display,
+                FontSize = 12,
+                Margin = new Thickness(1, 1, 0, 0),
             });
+            header.Children.Add(brand);
+            top.Children.Add(header);
+
+            // 알림 띠 — 새 버전·재시작·음성 팩 없음 등. //// 와 잘린 모서리가 알림의 색. 누르면 업데이트 탭으로
             _updBanner = new TextBlock
             {
-                Foreground = Accent,
-                FontWeight = FontWeights.Bold,
+                FontWeight = FontWeights.SemiBold,
                 TextWrapping = TextWrapping.Wrap,
-                Visibility = Visibility.Collapsed,
-                Margin = new Thickness(0, 2, 0, 2),
+                VerticalAlignment = VerticalAlignment.Center,
             };
-            top.Children.Add(_updBanner);
+            _bannerSlashes = NsTheme.Slashes(4, Accent, 14);
+            _bannerSlashes.Margin = new Thickness(0, 0, 10, 0);
+            var bannerRow = new DockPanel();
+            DockPanel.SetDock(_bannerSlashes, Dock.Left);
+            bannerRow.Children.Add(_bannerSlashes);
+            bannerRow.Children.Add(_updBanner);
+            _bannerBox = new CutPanel
+            {
+                Fill = NsTheme.Panel,
+                Cut = 12,
+                Padding = new Thickness(14, 9, 24, 9),
+                Margin = new Thickness(0, 12, 0, 0),
+                Child = bannerRow,
+                Visibility = Visibility.Collapsed,
+                Cursor = System.Windows.Input.Cursors.Hand,
+            };
+            _bannerBox.MouseLeftButtonUp += (s, e) => SelectTab(_updTab);
+            top.Children.Add(_bannerBox);
 
-            // 배경을 비워 SimHub 테마가 비치게 (기본 TabControl 배경은 밝은 판)
             var tabs = new TabControl
             {
-                Background = Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Margin = new Thickness(0, 6, 0, 0),
+                Style = NsTheme.TabControlStyle,
+                Margin = new Thickness(0, 16, 0, 0),
             };
             tabs.Items.Add(Tab(L("sec_status"), BuildStatusTab));
             _dashTab = Tab(L("tab_dash"), BuildDashTab);
             tabs.Items.Add(_dashTab);
             _dataTab = Tab(L("tab_data"), BuildDataTab);
             tabs.Items.Add(_dataTab);
-            tabs.Items.Add(Tab(L("tab_radio"), BuildRadioTab));
+            _radioTab = Tab(L("tab_radio"), BuildRadioTab);
+            tabs.Items.Add(_radioTab);
             _updTab = Tab(L("tab_update"), BuildUpdate);
             tabs.Items.Add(_updTab);
             _tabs = tabs;
@@ -252,9 +304,18 @@ namespace TeamRadio56.SimHub
             root.Children.Add(tabs);
             RefreshUpdate();
 
-            Content = root;
+            var ground = new Border { Background = NsTheme.Ground, Child = root };
+            NsTheme.AccentResources(ground.Resources);
+            UseLayoutRounding = true;
+            Content = ground;
             if (IsLoaded)
                 Refresh();   // 새 상태 표시가 다음 타이머 틱까지 비어 있지 않게
+        }
+
+        private void SelectTab(TabItem tab)
+        {
+            if (_tabs != null && tab != null)
+                _tabs.SelectedItem = tab;
         }
 
         /// <summary>탭 하나 — 내용은 탭마다 따로 스크롤한다.</summary>
@@ -264,6 +325,7 @@ namespace TeamRadio56.SimHub
             build(panel);
             return new TabItem
             {
+                Style = NsTheme.TabItemStyle,
                 Header = title,
                 Content = new ScrollViewer
                 {
@@ -273,30 +335,100 @@ namespace TeamRadio56.SimHub
             };
         }
 
-        /// <summary>상태 탭 — 플러그인 전체의 연결 상태 (어떤 공유 메모리로 읽는지), 로그·설정 파일.</summary>
+        /// <summary>
+        /// 상태 탭 — 모듈마다 요약 칸 하나 (게임 연결 · 대시보드 · 팀라디오 · 업데이트). 칸을 누르면 그 탭으로.
+        /// 아래에 로그·설정 파일.
+        /// </summary>
         private void BuildStatusTab(StackPanel root)
         {
-            StackPanel box = Section(root, L("sec_connection"));
+            // 칸 사이 10px — 오른쪽 칸의 바깥 여백은 격자 밖으로 밀어낸다
+            var grid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 0, -10, 0) };
+            _tileGame = HomeTile.Add(grid, L("tile_game"), null);
+            _tileDash = HomeTile.Add(grid, L("tab_dash"), () => SelectTab(_dashTab));
+            _tileRadio = HomeTile.Add(grid, L("tab_radio"), () => SelectTab(_radioTab));
+            _tileUpdate = HomeTile.Add(grid, L("tab_update"), () => SelectTab(_updTab));
+            root.Children.Add(grid);
 
-            _connection = new TextBlock();
-            _connection.Foreground = Dim;
-            _connection.FontWeight = FontWeights.Bold;
-            box.Children.Add(_connection);
-
-            // 어떤 공유 메모리로 읽는지 (LMU 내장 / rF2 DLL), 연결이 없으면 무엇을 켜야 하는지
-            _source = new TextBlock();
-            _source.Foreground = Dim;
-            _source.TextWrapping = TextWrapping.Wrap;
-            box.Children.Add(_source);
-
-            var buttons = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Margin = new Thickness(0, 8, 0, 0),
-            };
+            StackPanel box = Section(root, L("sec_files"));
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             buttons.Children.Add(MakeButton(L("btn_open_log"), () => OpenFile(FileLog.Path)));
             buttons.Children.Add(MakeButton(L("btn_open_settings"), () => OpenFile(SettingsStore.Path)));
             box.Children.Add(buttons);
+        }
+
+        /// <summary>
+        /// 상태 탭의 요약 칸 — 이름, 큰 값, 한두 줄. 알릴 것이 있으면 잘린 모서리를 그 색으로 켠다.
+        /// open 이 있으면 칸 전체가 그 탭으로 가는 버튼 (마우스를 올리면 칸이 밝아진다).
+        /// </summary>
+        private sealed class HomeTile
+        {
+            private CutPanel _box;
+            private readonly TextBlock _value = new TextBlock
+            {
+                FontFamily = NsTheme.Display,
+                FontSize = 22,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Fg,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 6, 0, 0),
+            };
+            private readonly TextBlock _sub = new TextBlock
+            {
+                Foreground = Dim,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 3, 0, 0),
+            };
+
+            public static HomeTile Add(System.Windows.Controls.Panel parent, string caption, Action open)
+            {
+                var tile = new HomeTile();
+                var capRow = new DockPanel();
+                if (open != null)
+                {
+                    var arrow = new TextBlock { Text = "›", Foreground = Dim, FontSize = 16, Margin = new Thickness(8, -4, 0, 0) };
+                    DockPanel.SetDock(arrow, Dock.Right);
+                    capRow.Children.Add(arrow);
+                }
+                capRow.Children.Add(new TextBlock
+                {
+                    Text = caption,
+                    Foreground = Dim,
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = 12.5,
+                });
+                var body = new StackPanel();
+                body.Children.Add(capRow);
+                body.Children.Add(tile._value);
+                body.Children.Add(tile._sub);
+                tile._box = new CutPanel
+                {
+                    Fill = NsTheme.Panel,
+                    Cut = 16,
+                    Padding = new Thickness(16, 12, 18, 14),
+                    Margin = new Thickness(0, 0, 10, 10),
+                    MinHeight = 104,
+                    Child = body,
+                };
+                AutomationProperties.SetName(tile._box, caption);
+                if (open != null)
+                {
+                    CutPanel box = tile._box;
+                    box.Cursor = System.Windows.Input.Cursors.Hand;
+                    box.MouseEnter += (s, e) => box.Fill = NsTheme.PanelHover;
+                    box.MouseLeave += (s, e) => box.Fill = NsTheme.Panel;
+                    box.MouseLeftButtonUp += (s, e) => open();
+                }
+                parent.Children.Add(tile._box);
+                return tile;
+            }
+
+            public void Set(string value, Brush valueBrush, string sub, Brush subBrush, Brush corner)
+            {
+                SetText(_value, value ?? "", valueBrush);
+                SetText(_sub, sub ?? "", subBrush);
+                if (!ReferenceEquals(_box.CornerFill, corner))
+                    _box.CornerFill = corner;
+            }
         }
 
         /// <summary>
@@ -310,12 +442,15 @@ namespace TeamRadio56.SimHub
             root.Children.Add(new TextBlock
             {
                 Text = L("dash_intro"),
-                Foreground = Fg,
+                Foreground = Dim,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 12, 0, 0),
+                Margin = new Thickness(0, 0, 0, 12),
             });
             DashController d = _plugin.Dashboards;
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+            // [목록 새로고침] [폴더 열기]  목록 상태 한 줄
+            var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+            DockPanel.SetDock(buttons, Dock.Left);
             _btnDashRefresh = (Button)MakeButton(L("btn_dash_refresh"), () =>
             {
                 if (_plugin.Dashboards != null && _plugin.Dashboards.StartRefresh())
@@ -324,14 +459,16 @@ namespace TeamRadio56.SimHub
             buttons.Children.Add(_btnDashRefresh);
             if (d != null)
                 buttons.Children.Add(MakeButton(L("btn_dash_folder"), () => OpenFile(d.TemplatesDir)));
-            root.Children.Add(buttons);
+            bar.Children.Add(buttons);
             _dashStatus = new TextBlock
             {
                 Foreground = Dim,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 6, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 0, 0),
             };
-            root.Children.Add(_dashStatus);
+            bar.Children.Add(_dashStatus);
+            root.Children.Add(bar);
             _dashList = new StackPanel();
             root.Children.Add(_dashList);
             if (d == null)
@@ -378,44 +515,78 @@ namespace TeamRadio56.SimHub
                 DashRow(d, st, e);
         }
 
-        /// <summary>대시 하나 — 이름(섹션 제목), 상태, 소개, [설치]·[사이트에서 보기], 진행·결과 한 줄.</summary>
+        /// <summary>
+        /// 대시 하나 — 이름과 상태, 소개, 오른쪽에 [설치]·[사이트에서 보기], 진행·결과 한 줄. 잘린 모서리는
+        /// 업데이트 있음 라임, 고친 흔적·새 플러그인 필요 호박색, 이 대시의 설치 실패 빨강.
+        /// </summary>
         private void DashRow(DashController d, DashState st, DashEntry e)
         {
             DashStatus status;
             if (!st.Status.TryGetValue(e.Slug, out status))
                 status = DashStatus.NotInstalled;
-            StackPanel box = Section(_dashList, e.Name);
+            bool needsPlugin = d.NeedsNewerPlugin(e);
+            bool failed = st.Error != null && st.ErrorSlug == e.Slug;
 
-            Brush brush;
-            string state = DashStatusText(status, out brush);
-            box.Children.Add(new TextBlock { Text = state, Foreground = brush, FontWeight = FontWeights.Bold });
-            box.Children.Add(new TextBlock
+            var body = new DockPanel();
+            var buttons = new StackPanel
             {
-                Text = e.Summary(Loc.Lang),
-                Foreground = Dim,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 2, 0, 0),
-            });
-            if (d.NeedsNewerPlugin(e))
-                box.Children.Add(new TextBlock
-                {
-                    Text = string.Format(L("dash_needs_plugin"), e.MinPlugin),
-                    Foreground = Off,
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 2, 0, 0),
-                });
-
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(12, 0, -8, 0),   // 마지막 버튼의 오른쪽 여백을 칸 여백에 맡긴다
+            };
+            DockPanel.SetDock(buttons, Dock.Right);
+            // 고친 흔적이 있는 대시는 사이트 것으로 다시 덮는다 — "다시 설치" (덮기 전에 묻는다)
             string label = status == DashStatus.UpdateAvailable ? L("btn_dash_update")
-                         : status == DashStatus.Installed ? L("btn_dash_reinstall")
+                         : status == DashStatus.Installed || status == DashStatus.Modified ? L("btn_dash_reinstall")
                          : L("btn_dash_install");
-            var install = (Button)MakeButton(label, () => InstallDash(e, status));
+            // 할 일이 있는 대시(설치 안 됨·업데이트 있음)만 주 버튼
+            bool main = status == DashStatus.NotInstalled || status == DashStatus.UpdateAvailable;
+            var install = (Button)MakeButton(label, () => InstallDash(e, status), main);
             install.IsEnabled = !st.Busy && d.TemplatesDirExists;
             buttons.Children.Add(install);
             Uri page = e.Page(Loc.Lang);
             if (page != null)
                 buttons.Children.Add(MakeButton(L("btn_dash_page"), () => OpenFile(page.AbsoluteUri)));
-            box.Children.Add(buttons);
+            body.Children.Add(buttons);
+
+            var info = new StackPanel();
+            var nameRow = new WrapPanel();
+            nameRow.Children.Add(new TextBlock
+            {
+                Text = e.Name,
+                FontFamily = NsTheme.Display,
+                FontSize = 17,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Fg,
+                Margin = new Thickness(0, 0, 10, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            Brush brush;
+            string state = DashStatusText(status, out brush);
+            nameRow.Children.Add(new TextBlock
+            {
+                Text = state,
+                Foreground = brush,
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 12.5,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            info.Children.Add(nameRow);
+            info.Children.Add(new TextBlock
+            {
+                Text = e.Summary(Loc.Lang),
+                Foreground = Dim,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 0),
+            });
+            if (needsPlugin)
+                info.Children.Add(new TextBlock
+                {
+                    Text = string.Format(L("dash_needs_plugin"), e.MinPlugin),
+                    Foreground = Warn,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 4, 0, 0),
+                });
 
             string note = null;
             Brush noteBrush = Dim;
@@ -426,19 +597,33 @@ namespace TeamRadio56.SimHub
                 note = L("dash_installed_note");
                 noteBrush = Ok;
             }
-            else if (st.Error != null && st.ErrorSlug == e.Slug)
+            else if (failed)
             {
                 note = string.Format(L("dash_failed_install"), DashError(st.Error.Value));
                 noteBrush = Off;
             }
             if (note != null)
-                box.Children.Add(new TextBlock
+                info.Children.Add(new TextBlock
                 {
                     Text = note,
                     Foreground = noteBrush,
                     TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 4, 0, 0),
+                    Margin = new Thickness(0, 6, 0, 0),
                 });
+            body.Children.Add(info);
+
+            _dashList.Children.Add(new CutPanel
+            {
+                Fill = NsTheme.Panel,
+                Cut = 16,
+                CornerFill = failed ? Off
+                           : status == DashStatus.UpdateAvailable ? Accent
+                           : status == DashStatus.Modified || needsPlugin ? Warn
+                           : null,
+                Padding = new Thickness(16, 12, 18, 14),
+                Margin = new Thickness(0, 0, 0, 10),
+                Child = body,
+            });
         }
 
         private void InstallDash(DashEntry e, DashStatus status)
@@ -466,7 +651,7 @@ namespace TeamRadio56.SimHub
                     brush = Accent;
                     return L("dash_st_update");
                 case DashStatus.Modified:
-                    brush = Off;
+                    brush = Warn;
                     return L("dash_st_modified");
                 case DashStatus.Foreign:
                     brush = Dim;
@@ -510,19 +695,19 @@ namespace TeamRadio56.SimHub
             root.Children.Add(new TextBlock
             {
                 Text = L("data_intro"),
-                Foreground = Fg,
+                Foreground = Dim,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 12, 0, 0),
+                Margin = new Thickness(0, 0, 0, 10),
             });
             _propCopied = new TextBlock
             {
                 Foreground = Ok,
                 Visibility = Visibility.Collapsed,
-                Margin = new Thickness(0, 4, 0, 0),
+                Margin = new Thickness(0, -4, 0, 10),
             };
             root.Children.Add(_propCopied);
 
-            var mono = new FontFamily("Consolas");
+            FontFamily mono = NsTheme.Mono;
             Nightshift.PropertyGroup? group = null;
             Grid grid = null;
             foreach (Nightshift.ExposedProperty p in _plugin.ExposedProperties)
@@ -538,7 +723,7 @@ namespace TeamRadio56.SimHub
                             Text = note,
                             Foreground = Dim,
                             TextWrapping = TextWrapping.Wrap,
-                            Margin = new Thickness(0, 0, 0, 4),
+                            Margin = new Thickness(0, 0, 0, 8),
                         });
                     grid = new Grid();
                     grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
@@ -558,7 +743,7 @@ namespace TeamRadio56.SimHub
                     Foreground = Fg,
                     FontFamily = mono,
                     Cursor = System.Windows.Input.Cursors.Hand,
-                    Margin = new Thickness(0, 2, 10, 2),
+                    Margin = new Thickness(0, 3, 10, 3),
                 };
                 name.MouseLeftButtonUp += (s, e) => CopyPropName(full);
                 AutomationProperties.SetName(name, full);
@@ -572,7 +757,7 @@ namespace TeamRadio56.SimHub
                     FontFamily = mono,
                     FontWeight = FontWeights.Bold,
                     TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 2, 10, 2),
+                    Margin = new Thickness(0, 3, 10, 3),
                 };
                 Cell(grid, value, row, 1);
                 _propValues.Add(new KeyValuePair<Nightshift.ExposedProperty, TextBlock>(p, value));
@@ -582,7 +767,7 @@ namespace TeamRadio56.SimHub
                     Text = desc,
                     Foreground = Dim,
                     TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 2, 0, 2),
+                    Margin = new Thickness(0, 3, 0, 3),
                 }, row, 2);
             }
         }
@@ -645,7 +830,8 @@ namespace TeamRadio56.SimHub
                     SetText(pv.Value, "?", Off);
                     continue;
                 }
-                SetText(pv.Value, PropText(v), v == null ? Dim : Fg);
+                // 켜진 신호(True)는 라임 — 대시에서 켜지는 칸이 어느 것인지 한눈에
+                SetText(pv.Value, PropText(v), v == null ? Dim : v is bool lit ? (lit ? Accent : Dim) : Fg);
             }
         }
 
@@ -670,7 +856,8 @@ namespace TeamRadio56.SimHub
         private void BuildRadioTab(StackPanel root)
         {
             // 끄면 엔진·음성 워커를 내린다 — 보이스 워커 정지(최대 10초)를 기다리므로 UI 스레드 밖에서
-            StackPanel on = Row(root, L("row_radio_on"), MakeCheck(S.RadioEnabled, v =>
+            StackPanel module = Section(root, L("sec_radio_module"));
+            Row(module, L("row_radio_on"), MakeCheck(S.RadioEnabled, v =>
             {
                 ShowRadioBody(v);
                 // 켜면 음성 팩이 없을 때 받을지 묻는다 — 엔진이 팩 상태를 읽은 뒤 RefreshUpdate에서
@@ -678,16 +865,15 @@ namespace TeamRadio56.SimHub
                 _offerPackChecked = false;
                 InBackground(() => _plugin.SetRadioEnabled(v));
             }), L("hint_radio_on"));
-            on.Margin = new Thickness(0, 12, 0, 3);
 
             _radioOffNote = new TextBlock
             {
                 Text = L("radio_off_note"),
-                Foreground = Fg,
+                Foreground = Dim,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 6, 0, 0),
             };
-            root.Children.Add(_radioOffNote);
+            module.Children.Add(_radioOffNote);
 
             _radioBody = new StackPanel();
             root.Children.Add(_radioBody);
@@ -914,8 +1100,8 @@ namespace TeamRadio56.SimHub
                     u.StartCheck();
                 RefreshUpdate();
             });
-            _btnUpdPlugin = (Button)MakeButton(L("btn_upd_plugin"), ConfirmInstallPlugin);
-            _btnUpdAudio = (Button)MakeButton(L("btn_upd_audio"), ConfirmInstallAudio);
+            _btnUpdPlugin = (Button)MakeButton(L("btn_upd_plugin"), ConfirmInstallPlugin, true);
+            _btnUpdAudio = (Button)MakeButton(L("btn_upd_audio"), ConfirmInstallAudio, true);
             _btnUpdCancel = (Button)MakeButton(L("btn_upd_cancel"), () =>
             {
                 UpdateController u = _plugin.Updater;
@@ -1084,10 +1270,11 @@ namespace TeamRadio56.SimHub
                 bool connected = _plugin.IsConnected;
                 bool iracing = _plugin.TelemetrySourceActive
                                == TeamRadio56.Core.Telemetry.TelemetrySourceKind.IRacing;
+                // 게임을 기다리는 것은 잘못이 아니다 — 회색. 연결되면 라임
                 SetText(_connection, connected ? (iracing ? L("conn_on_iracing") : L("conn_on")) : L("conn_off"),
-                        connected ? Ok : Off);
+                        connected ? Accent : Dim);
                 bool sourceWarn;
-                SetText(_source, SourceLine(out sourceWarn), sourceWarn ? Off : Dim);
+                string source = SourceLine(out sourceWarn);
                 SetText(_status, _plugin.StatusText ?? "", Fg);
 
                 bool voiceWarn;
@@ -1111,6 +1298,7 @@ namespace TeamRadio56.SimHub
                 RefreshDash();
 
                 RecentCall[] calls = _plugin.RecentCallItems();
+                RefreshHome(connected, iracing, source, sourceWarn, calls);
                 var lines = new string[calls.Length];
                 for (int i = 0; i < calls.Length; i++)
                     lines[i] = calls[i].Line + (calls[i].Dropped ? " " + L("recent_dropped") : "");
@@ -1123,6 +1311,64 @@ namespace TeamRadio56.SimHub
             {
                 // 설정 화면 때문에 SimHub이 흔들리지 않게
             }
+        }
+
+        /// <summary>상태 탭의 요약 칸 네 개 — 매초. 칸마다 큰 값 하나와 한두 줄, 알릴 것이 있으면 모서리 색.</summary>
+        private void RefreshHome(bool connected, bool iracing, string source, bool sourceWarn, RecentCall[] calls)
+        {
+            if (_tileGame == null)
+                return;
+            _tileGame.Set(connected ? (iracing ? "iRacing" : "LMU") : L("home_game_off"),
+                connected ? Accent : Fg, source, sourceWarn ? Off : Dim, sourceWarn ? Off : null);
+
+            DashController d = _plugin.Dashboards;
+            if (d == null)
+                _tileDash.Set("-", Dim, L("dash_unavailable"), Off, Off);
+            else
+            {
+                DashState st = d.State;
+                string value = string.Format(L("home_dash_installed"), st.Installed);
+                int updates = 0;
+                foreach (DashStatus status in st.Status.Values)
+                    if (status == DashStatus.UpdateAvailable)
+                        updates++;
+                if (!d.TemplatesDirExists)
+                    _tileDash.Set(value, Fg, L("home_dash_no_templates"), Off, Off);
+                else if (updates > 0)
+                    _tileDash.Set(value, Fg, string.Format(L("home_dash_updates"), updates), Accent, Accent);
+                else if (st.Catalog != null)
+                    _tileDash.Set(value, Fg, L("home_dash_latest"), Dim, null);
+                else if (st.Error != null && st.ErrorSlug == null)
+                    _tileDash.Set(value, Fg, L("home_dash_failed"), Off, null);
+                else
+                    _tileDash.Set(value, Fg, L("home_dash_unchecked"), Dim, null);
+            }
+
+            if (!RadioOn)
+                _tileRadio.Set(L("home_radio_off"), Dim, L("home_radio_off_sub"), Dim, null);
+            else if (PackMissing())
+                _tileRadio.Set(L("home_radio_on"), Accent, L("home_radio_pack_missing"), Off, Off);
+            else
+                _tileRadio.Set(L("home_radio_on"), Accent,
+                    calls.Length > 0 ? calls[calls.Length - 1].Line : L("no_recent"), Dim, null);
+
+            UpdateController u = _plugin.Updater;
+            UpdateState us = u != null ? u.State : null;
+            string ver = Nightshift.Version;
+            if (us == null)
+                _tileUpdate.Set(ver, Fg, L("upd_unavailable"), Off, null);
+            else if (us.ManualRestorePending)
+                _tileUpdate.Set(ver, Fg, L("home_upd_rollback"), Off, Off);
+            else if (us.RestartPending)
+                _tileUpdate.Set(ver, Fg, string.Format(L("home_upd_restart"), us.RestartPendingVersion), Ok, Ok);
+            else if (us.Busy)
+                _tileUpdate.Set(ver, Fg, L("home_upd_busy"), Dim, null);
+            else if (us.Check != null && us.Check.PluginUpdateAvailable)
+                _tileUpdate.Set(ver, Fg, string.Format(L("home_upd_new"), us.Check.Latest.Version), Accent, Accent);
+            else if (us.Check != null)
+                _tileUpdate.Set(ver, Fg, L("home_upd_latest"), Dim, null);
+            else
+                _tileUpdate.Set(ver, Fg, L("home_upd_unchecked"), Dim, null);
         }
 
         /// <summary>
@@ -1241,9 +1487,7 @@ namespace TeamRadio56.SimHub
                 _btnUpdCancel.Visibility = Visibility.Collapsed;
                 SetVisible(_btnUpdAudio, RadioOn);
                 MaybeOfferPack(u, st);
-                bool noPack = PackMissing();
-                SetText(_updBanner, noPack ? L("pack_missing_banner") : "", Off);
-                _updBanner.Visibility = noPack ? Visibility.Visible : Visibility.Collapsed;
+                ShowBanner(PackMissing() ? L("pack_missing_banner") : null, Off);
                 return;
             }
 
@@ -1359,8 +1603,20 @@ namespace TeamRadio56.SimHub
                 banner = string.Format(L("upd_banner_new"), check.Latest.Version);
             else if (radioOn && check != null && check.AudioUpdateAvailable)
                 banner = L("upd_banner_audio");
-            SetText(_updBanner, banner ?? "", bannerBrush);
-            _updBanner.Visibility = banner != null ? Visibility.Visible : Visibility.Collapsed;
+            ShowBanner(banner, bannerBrush);
+        }
+
+        /// <summary>맨 위 알림 띠 — 글이 없으면 숨긴다. 띠의 //// 와 잘린 모서리가 알림의 색을 따른다.</summary>
+        private void ShowBanner(string text, Brush brush)
+        {
+            if (_bannerBox == null)
+                return;
+            SetText(_updBanner, text ?? "", brush);
+            if (!ReferenceEquals(_bannerSlashes.Foreground, brush))
+                _bannerSlashes.Foreground = brush;
+            if (!ReferenceEquals(_bannerBox.CornerFill, brush))
+                _bannerBox.CornerFill = brush;
+            SetVisible(_bannerBox, !string.IsNullOrEmpty(text));
         }
 
         private static string ProgressText(UpdateState st)
@@ -1431,7 +1687,8 @@ namespace TeamRadio56.SimHub
         // -- 위젯 헬퍼 -------------------------------------------------------
 
         /// <summary>
-        /// 섹션 제목 (+ 설명이 있으면 ⓘ와 툴팁). 섹션 설명 문단은 제목에 마우스를 올렸을 때만.
+        /// 섹션 — 잘린 모서리 칸 하나. 위에 작은 회색 제목 (+ 설명이 있으면 ⓘ와 툴팁: 섹션 설명 문단은
+        /// 제목에 마우스를 올렸을 때만). 돌려주는 패널에 내용을 넣는다.
         /// </summary>
         private StackPanel Section(StackPanel parent, string title, string hint = null)
         {
@@ -1441,23 +1698,32 @@ namespace TeamRadio56.SimHub
                 Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Background = HitArea,
-                Margin = new Thickness(0, 18, 0, 4),
+                Margin = new Thickness(0, 0, 0, 8),
             };
             var text = new TextBlock
             {
                 Text = title,
-                FontSize = 14,
-                FontWeight = FontWeights.Bold,
-                Foreground = Accent,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Dim,
                 VerticalAlignment = VerticalAlignment.Center,
             };
             head.Children.Add(text);
             if (!string.IsNullOrEmpty(hint))
                 head.Children.Add(InfoMark());
             Tip(head, hint, text);
-            parent.Children.Add(head);
+            var inner = new StackPanel();
+            inner.Children.Add(head);
             var panel = new StackPanel();
-            parent.Children.Add(panel);
+            inner.Children.Add(panel);
+            parent.Children.Add(new CutPanel
+            {
+                Fill = NsTheme.Panel,
+                Cut = 12,
+                Padding = new Thickness(16, 12, 18, 14),
+                Margin = new Thickness(0, 0, 0, 10),
+                Child = inner,
+            });
             return panel;
         }
 
@@ -1643,12 +1909,12 @@ namespace TeamRadio56.SimHub
 
         private UIElement MakeCheck(bool value, Action<bool> setter)
         {
+            // 스위치 모양 (Theme) — 켜면 손잡이가 오른쪽으로, 라임
             var box = new CheckBox
             {
                 IsChecked = value,
-                Foreground = Fg,
+                Style = NsTheme.Toggle,
                 VerticalAlignment = VerticalAlignment.Center,
-                Width = 60,
             };
             box.Click += (s, e) =>
             {
@@ -1752,14 +2018,15 @@ namespace TeamRadio56.SimHub
             return box;
         }
 
-        private UIElement MakeButton(string text, Action onClick)
+        /// <summary>버튼 — primary 는 그 칸의 주 동작(설치·업데이트, 라임), 나머지는 회색 테두리 (Theme).</summary>
+        private UIElement MakeButton(string text, Action onClick, bool primary = false)
         {
             var button = new Button
             {
                 Content = text,
-                MinWidth = 110,
+                Style = primary ? NsTheme.PrimaryButton : NsTheme.SecondaryButton,
+                MinWidth = 96,
                 Margin = new Thickness(0, 0, 8, 0),
-                Padding = new Thickness(8, 3, 8, 3),
             };
             button.Click += (s, e) =>
             {
