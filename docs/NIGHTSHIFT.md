@@ -27,9 +27,9 @@ simhub/src/
     Config/ Diagnostics/      설정 파일, 로그 (지금 그대로)
   TeamRadio56.SimHub
     Nightshift.cs             플러그인 클래스 (예전 TeamRadio56Plugin.cs)
-    설정 화면                  탭: 상태 · 대시보드 · 데이터 · 팀라디오 · 업데이트
+    설정 화면                  탭: 상태 · Nightshift · 대시보드 · 데이터 · 팀라디오 · 업데이트
                               (다 들어갔다. 상태 탭은 모듈마다 요약 칸. 데이터 탭은 낸 속성 전부의 지금
-                              값 — SimHub에 내는 목록과 같은 목록. 대시보드 탭은 아래 Dashboards)
+                              값 — SimHub에 내는 목록과 같은 목록. Nightshift·대시보드 탭은 아래 Dashboards)
     Theme.cs                  설정 화면 모양 — 대시 시리즈와 같은 색·잘린 모서리 칸 (아래 "설정 화면 모양")
 ```
 
@@ -103,15 +103,17 @@ simhub/src/
 
 ### Dashboards
 
-**들어간 것** (`Core/Dashboards/`, 설정 화면의 대시보드 탭):
+**들어간 것** (`Core/Dashboards/`, 설정 화면의 Nightshift·대시보드 탭):
 
 - 사이트가 빌드할 때 `https://simracing-utils.pages.dev/dashboards/catalog.json` 을 만든다 (simrut
   `site/scripts/catalog.mjs`). 대시마다 slug, 이름, 소개(ko/en), 파일 주소, 사이트 페이지(ko/en), DashTemplates
   폴더, sha256, 크기, 필요하면 `min_plugin`, 시리즈면 `series`. SimHub 형식만 싣는다. 형식 번호 `format: 1`.
-- **Nightshift 시리즈는 따로 묶는다.** 사이트 meta.json 의 `"series": "nightshift"` 가 목록의 `series` 로 온다.
-  대시보드 탭은 Nightshift 시리즈를 위에 워드마크와 라임 ////로, 나머지를 "그 밖의 대시보드"로 나눠 보인다(묶음
-  안은 목록 순서). 표시용 태그("Nightshift")에 기대지 않으려고 칸을 따로 뒀다. `series` 가 이상한 값이면 항목을
-  빼지 않고 시리즈 없음으로 본다 — 묶어 보이는 데만 쓰는 칸이라서.
+- **Nightshift 시리즈는 탭을 따로 둔다.** 사이트 meta.json 의 `"series": "nightshift"` 가 목록의 `series` 로 온다.
+  **Nightshift** 탭은 그 시리즈만, **대시보드** 탭은 나머지만 보인다(탭 안은 목록 순서). 목록은 하나라서 어느
+  탭을 먼저 열든 한 번 받고, [목록 새로고침]도 같은 목록을 다시 받는다. 표시용 태그("Nightshift")에 기대지
+  않으려고 칸을 따로 뒀다. `series` 가 이상한 값이면 항목을 빼지 않고 시리즈 없음으로 본다(대시보드 탭에
+  나온다) — 어느 탭에 보일지만 정하는 칸이라서. 상태 탭의 대시보드 칸은 두 탭을 합쳐 세고, 누르면 업데이트가
+  있는 쪽 탭으로 간다(둘 다 없거나 둘 다 있으면 Nightshift 탭).
 - 플러그인(`DashCatalog`)은 형식 번호가 1이 아니거나 JSON 이 끝까지 오지 않았으면 목록 전체를 읽지 않고, 항목
   하나가 이상하면(폴더 이름, sha256, 크기 0·64 MB 초과, 목록과 다른 scheme·호스트의 파일 주소, 앞 항목과 겹치는
   폴더) 그 항목만 뺀다. 폴더 이름은 영숫자로 시작하는 영숫자·공백·`_ . -` 만, Windows 예약 이름 아님.
@@ -124,7 +126,7 @@ simhub/src/
   sha256, 설치 직후 `.djson` 의 sha256 을 적는다. 상태: 설치 안 됨 / 설치됨 / 업데이트 있음(목록의 sha256 이
   다름) / 고친 흔적 있음(`.djson` 이 기록과 다름) / 이미 있음(기록 없이 폴더가 있음 — 직접 가져온 것). 뒤의
   둘은 덮어쓰기 전에 묻는다.
-- 목록은 대시보드 탭을 처음 열 때(와 [목록 새로고침]) 받는다. 시작할 때는 받지 않는다. 기기마다 어떤 대시를
+- 목록은 Nightshift·대시보드 탭 중 하나를 처음 열 때(와 [목록 새로고침]) 받는다. 시작할 때는 받지 않는다. 기기마다 어떤 대시를
   띄울지는 SimHub 에서 고른다 (공개 API 가 없다).
 - 테스트: `teamradio56-replay --dash-selftest simhub/tests/fixtures/dash_catalog_sample.json` (replay-check 가 돌린다).
   `simhub/tests/fixtures/dash_catalog_sample.json` 은 simrut 이 실제로 내는 목록의 사본이다 — 목록 형식을 넓히면 사본도 새로

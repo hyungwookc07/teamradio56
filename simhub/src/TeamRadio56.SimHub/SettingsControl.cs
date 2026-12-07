@@ -91,11 +91,9 @@ namespace TeamRadio56.SimHub
             new List<KeyValuePair<Nightshift.ExposedProperty, TextBlock>>();
         private TextBlock _propCopied;
         // 대시보드 탭 — 컨트롤러 상태가 바뀌면(참조가 달라지면) 목록을 다시 그린다
-        private TabItem _dashTab;
-        private StackPanel _dashList;
-        private TextBlock _dashStatus;
-        private Button _btnDashRefresh;
-        private DashState _dashDrawn;
+        // Nightshift 탭(시리즈)과 대시보드 탭(그 밖의 대시) — 같은 목록을 series 로 나눠 그린다
+        private DashPane _nsPane;
+        private DashPane _dashPane;
         private bool _dashAsked;
         // 팀라디오 탭 — 꺼져 있으면 설정 대신 짧은 안내만
         private StackPanel _radioBody;
@@ -281,8 +279,12 @@ namespace TeamRadio56.SimHub
                 Margin = new Thickness(0, 16, 0, 0),
             };
             tabs.Items.Add(Tab(L("sec_status"), BuildStatusTab));
-            _dashTab = Tab(L("tab_dash"), BuildDashTab);
-            tabs.Items.Add(_dashTab);
+            _nsPane = new DashPane { Nightshift = true };
+            _nsPane.Tab = Tab(L("tab_nightshift"), p => BuildDashPane(p, _nsPane));
+            tabs.Items.Add(_nsPane.Tab);
+            _dashPane = new DashPane { Nightshift = false };
+            _dashPane.Tab = Tab(L("tab_dash"), p => BuildDashPane(p, _dashPane));
+            tabs.Items.Add(_dashPane.Tab);
             _dataTab = Tab(L("tab_data"), BuildDataTab);
             tabs.Items.Add(_dataTab);
             _radioTab = Tab(L("tab_radio"), BuildRadioTab);
@@ -344,7 +346,7 @@ namespace TeamRadio56.SimHub
             // 칸 사이 10px — 오른쪽 칸의 바깥 여백은 격자 밖으로 밀어낸다
             var grid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 0, -10, 0) };
             _tileGame = HomeTile.Add(grid, L("tile_game"), null);
-            _tileDash = HomeTile.Add(grid, L("tab_dash"), () => SelectTab(_dashTab));
+            _tileDash = HomeTile.Add(grid, L("tab_dash"), () => SelectTab(DashTabToOpen()));
             _tileRadio = HomeTile.Add(grid, L("tab_radio"), () => SelectTab(_radioTab));
             _tileUpdate = HomeTile.Add(grid, L("tab_update"), () => SelectTab(_updTab));
             root.Children.Add(grid);
@@ -432,16 +434,33 @@ namespace TeamRadio56.SimHub
         }
 
         /// <summary>
-        /// 대시보드 탭 — 사이트(simracing-utils)의 SimHub 대시를 DashTemplates 에 설치·업데이트. 목록은 탭을 처음
-        /// 열 때 받는다 (시작할 때는 받지 않는다). 기기마다 어떤 대시를 띄울지는 SimHub 에서 고른다 — 플러그인이
-        /// 할 수 있는 일이 아니다. 화면은 컨트롤러 상태(DashState)를 그대로 그린다.
+        /// Nightshift 탭과 대시보드 탭 하나 — 같은 목록(DashController)을 series 로 나눠 그린다: Nightshift 시리즈는
+        /// Nightshift 탭에, 나머지는 대시보드 탭에. 탭마다 [목록 새로고침]·[폴더 열기]와 목록 상태 한 줄이 있다.
         /// </summary>
-        private void BuildDashTab(StackPanel root)
+        private sealed class DashPane
         {
-            _dashDrawn = null;
+            public bool Nightshift;
+            public TabItem Tab;
+            public StackPanel List;
+            public TextBlock Status;
+            public Button Refresh;
+            /// <summary>마지막으로 그린 상태 — 컨트롤러 상태의 참조가 바뀔 때만 다시 그린다.</summary>
+            public DashState Drawn;
+
+            public bool Holds(DashEntry e) => e.IsNightshift == Nightshift;
+        }
+
+        /// <summary>
+        /// Nightshift·대시보드 탭의 내용 — 사이트(simracing-utils)의 SimHub 대시를 DashTemplates 에 설치·업데이트.
+        /// 목록은 둘 중 한 탭을 처음 열 때 받는다 (시작할 때는 받지 않는다). 기기마다 어떤 대시를 띄울지는 SimHub
+        /// 에서 고른다 — 플러그인이 할 수 있는 일이 아니다. 화면은 컨트롤러 상태(DashState)를 그대로 그린다.
+        /// </summary>
+        private void BuildDashPane(StackPanel root, DashPane pane)
+        {
+            pane.Drawn = null;
             root.Children.Add(new TextBlock
             {
-                Text = L("dash_intro"),
+                Text = pane.Nightshift ? L("ns_intro") : L("dash_intro"),
                 Foreground = Dim,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 12),
@@ -451,38 +470,74 @@ namespace TeamRadio56.SimHub
             var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             DockPanel.SetDock(buttons, Dock.Left);
-            _btnDashRefresh = (Button)MakeButton(L("btn_dash_refresh"), () =>
+            pane.Refresh = (Button)MakeButton(L("btn_dash_refresh"), () =>
             {
                 if (_plugin.Dashboards != null && _plugin.Dashboards.StartRefresh())
                     RefreshDash();
             });
-            buttons.Children.Add(_btnDashRefresh);
+            buttons.Children.Add(pane.Refresh);
             if (d != null)
                 buttons.Children.Add(MakeButton(L("btn_dash_folder"), () => OpenFile(d.TemplatesDir)));
             bar.Children.Add(buttons);
-            _dashStatus = new TextBlock
+            pane.Status = new TextBlock
             {
                 Foreground = Dim,
                 TextWrapping = TextWrapping.Wrap,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(4, 0, 0, 0),
             };
-            bar.Children.Add(_dashStatus);
+            bar.Children.Add(pane.Status);
             root.Children.Add(bar);
-            _dashList = new StackPanel();
-            root.Children.Add(_dashList);
+            pane.List = new StackPanel();
+            root.Children.Add(pane.List);
             if (d == null)
             {
-                _btnDashRefresh.IsEnabled = false;
-                SetText(_dashStatus, L("dash_unavailable"), Off);
+                pane.Refresh.IsEnabled = false;
+                SetText(pane.Status, L("dash_unavailable"), Off);
             }
         }
 
-        /// <summary>대시보드 탭이 보이면 상태를 그린다. 처음 열 때 한 번 목록을 받는다.</summary>
+        /// <summary>지금 보이는 대시 탭 (Nightshift 또는 대시보드). 둘 다 아니면 null.</summary>
+        private DashPane VisibleDashPane()
+        {
+            if (_tabs == null)
+                return null;
+            foreach (DashPane pane in new[] { _nsPane, _dashPane })
+                if (pane != null && pane.Tab != null && ReferenceEquals(_tabs.SelectedItem, pane.Tab))
+                    return pane;
+            return null;
+        }
+
+        /// <summary>상태 탭의 대시보드 칸을 누르면 — 업데이트가 있는 쪽, 없으면 Nightshift 탭.</summary>
+        private TabItem DashTabToOpen()
+        {
+            DashController d = _plugin.Dashboards;
+            if (d != null && d.State.Catalog != null && _dashPane != null)
+            {
+                bool nsUpdate = false, otherUpdate = false;
+                foreach (DashEntry e in d.State.Catalog.Entries)
+                {
+                    DashStatus status;
+                    if (d.State.Status.TryGetValue(e.Slug, out status) && status == DashStatus.UpdateAvailable)
+                    {
+                        if (e.IsNightshift)
+                            nsUpdate = true;
+                        else
+                            otherUpdate = true;
+                    }
+                }
+                if (otherUpdate && !nsUpdate)
+                    return _dashPane.Tab;
+            }
+            return _nsPane != null ? _nsPane.Tab : null;
+        }
+
+        /// <summary>대시 탭이 보이면 그 탭의 대시를 그린다. 둘 중 한 탭을 처음 열 때 한 번 목록을 받는다.</summary>
         private void RefreshDash()
         {
             DashController d = _plugin.Dashboards;
-            if (d == null || _dashTab == null || _tabs == null || !ReferenceEquals(_tabs.SelectedItem, _dashTab))
+            DashPane pane = VisibleDashPane();
+            if (d == null || pane == null)
                 return;
             DashState st = d.State;
             if (!_dashAsked && st.Catalog == null && !st.Busy && st.Error == null)
@@ -491,94 +546,39 @@ namespace TeamRadio56.SimHub
                 if (d.StartRefresh())
                     st = d.State;
             }
-            if (ReferenceEquals(st, _dashDrawn))
+            if (ReferenceEquals(st, pane.Drawn))
                 return;
-            _dashDrawn = st;
-            _btnDashRefresh.IsEnabled = !st.Busy;
+            pane.Drawn = st;
+            pane.Refresh.IsEnabled = !st.Busy;
+
+            var entries = new List<DashEntry>();
+            if (st.Catalog != null)
+                foreach (DashEntry e in st.Catalog.Entries)
+                    if (pane.Holds(e))
+                        entries.Add(e);
 
             if (!d.TemplatesDirExists)
-                SetText(_dashStatus, string.Format(L("dash_no_templates"), d.TemplatesDir), Off);
+                SetText(pane.Status, string.Format(L("dash_no_templates"), d.TemplatesDir), Off);
             else if (st.Busy && st.BusySlug == null)
-                SetText(_dashStatus, L("dash_loading"), Dim);
+                SetText(pane.Status, L("dash_loading"), Dim);
             else if (st.Error != null && st.ErrorSlug == null)
-                SetText(_dashStatus, string.Format(L("dash_failed_list"), DashError(st.Error.Value)), Off);
+                SetText(pane.Status, string.Format(L("dash_failed_list"), DashError(st.Error.Value)), Off);
             else if (st.Catalog != null)
-                SetText(_dashStatus, string.Format(L("dash_count"), st.Catalog.Entries.Count,
+                SetText(pane.Status, entries.Count == 0 ? L("dash_none") : string.Format(L("dash_count"), entries.Count,
                         st.CheckedAt.HasValue ? st.CheckedAt.Value.ToString("HH:mm") : "-"), Dim);
             else
-                SetText(_dashStatus, "", Dim);
+                SetText(pane.Status, "", Dim);
 
-            _dashList.Children.Clear();
-            if (st.Catalog == null)
-                return;
-            // Nightshift 시리즈(사이트 meta.json 의 series)를 위에 따로, 나머지는 그 아래 — 목록 순서는 묶음 안에서 그대로
-            var series = new List<DashEntry>();
-            var others = new List<DashEntry>();
-            foreach (DashEntry e in st.Catalog.Entries)
-                (e.IsNightshift ? series : others).Add(e);
-            if (series.Count > 0)
-            {
-                DashGroupHead(true, first: true);
-                foreach (DashEntry e in series)
-                    DashRow(d, st, e);
-            }
-            if (others.Count > 0)
-            {
-                DashGroupHead(false, first: series.Count == 0);
-                foreach (DashEntry e in others)
-                    DashRow(d, st, e);
-            }
-        }
-
-        /// <summary>
-        /// 대시 묶음의 머리 — Nightshift 시리즈는 워드마크와 라임 //// (이 화면 맨 위와 같은 표시), 나머지는 회색 제목.
-        /// </summary>
-        private void DashGroupHead(bool nightshift, bool first)
-        {
-            var groupRow = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Margin = new Thickness(0, first ? 2 : 14, 0, 10),
-            };
-            if (nightshift)
-            {
-                var word = new TextBlock
-                {
-                    Text = NsTheme.Spaced("NIGHTSHIFT"),
-                    FontFamily = NsTheme.Display,
-                    FontSize = 15,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = Fg,
-                    VerticalAlignment = VerticalAlignment.Center,
-                };
-                AutomationProperties.SetName(word, "Nightshift");
-                groupRow.Children.Add(word);
-                TextBlock mark = NsTheme.Slashes(4, Accent, 13);
-                mark.Margin = new Thickness(8, 0, 12, 0);
-                groupRow.Children.Add(mark);
-                groupRow.Children.Add(new TextBlock
-                {
-                    Text = L("dash_group_nightshift"),
-                    Foreground = Dim,
-                    VerticalAlignment = VerticalAlignment.Center,
-                });
-            }
-            else
-                groupRow.Children.Add(new TextBlock
-                {
-                    Text = L("dash_group_other"),
-                    Foreground = Dim,
-                    FontSize = 14,
-                    FontWeight = FontWeights.SemiBold,
-                });
-            _dashList.Children.Add(groupRow);
+            pane.List.Children.Clear();
+            foreach (DashEntry e in entries)
+                DashRow(pane.List, d, st, e);
         }
 
         /// <summary>
         /// 대시 하나 — 이름과 상태, 소개, 오른쪽에 [설치]·[사이트에서 보기], 진행·결과 한 줄. 잘린 모서리는
         /// 업데이트 있음 라임, 고친 흔적·새 플러그인 필요 호박색, 이 대시의 설치 실패 빨강.
         /// </summary>
-        private void DashRow(DashController d, DashState st, DashEntry e)
+        private void DashRow(StackPanel list, DashController d, DashState st, DashEntry e)
         {
             DashStatus status;
             if (!st.Status.TryGetValue(e.Slug, out status))
@@ -671,7 +671,7 @@ namespace TeamRadio56.SimHub
                 });
             body.Children.Add(info);
 
-            _dashList.Children.Add(new CutPanel
+            list.Children.Add(new CutPanel
             {
                 Fill = NsTheme.Panel,
                 Cut = 16,
