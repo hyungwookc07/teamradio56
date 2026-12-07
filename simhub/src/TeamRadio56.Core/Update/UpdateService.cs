@@ -39,6 +39,12 @@ namespace TeamRadio56.Core.Update
         public string InstalledAudioPack { get; }
         public bool AudioUpdateAvailable { get; }
 
+        /// <summary>음성 팩 업데이트로 받을 크기 — 이전 팩이 설치돼 있으면 변경분 zip 크기 (모르면 -1).</summary>
+        public long AudioDownloadSize
+        {
+            get { return Latest.AudioDownloadSize(InstalledAudioPack); }
+        }
+
         public UpdateCheck(ReleaseManifest latest, string currentVersion, string installedPack)
         {
             Latest = latest;
@@ -156,11 +162,76 @@ namespace TeamRadio56.Core.Update
         /// <summary>
         /// 음성 팩 설치: 전부 받고 검증한 뒤에 풀고, 표식은 마지막에 쓴다.
         /// 이미 받아 둔 zip이 sha와 맞으면 다시 받지 않는다 (재시도 시 이어받기 대용).
+        /// 설치된 팩이 매니페스트 변경분의 이전 팩이면 변경분 zip 하나만 받는다 — 그 길이 실패하면
+        /// (없음·검증·풀기) 전체 팩으로 다시 한다. 취소는 그대로 취소다.
         /// </summary>
         public void InstallAudioPack(ReleaseManifest m, string cacheDir, string workDir,
                                      Action<UpdateProgress> progress, CancellationToken ct)
         {
-            Guard("음성 팩 업데이트", () => InstallAudioPackCore(m, cacheDir, workDir, progress, ct));
+            Guard("음성 팩 업데이트", () =>
+            {
+                if (m.HasAudioPack && TryInstallAudioDelta(m, cacheDir, workDir, progress, ct))
+                    return;
+                InstallAudioPackCore(m, cacheDir, workDir, progress, ct);
+            });
+        }
+
+        /// <summary>마지막 음성 팩 설치가 변경분으로 끝났나 (진단·테스트용).</summary>
+        public bool LastAudioInstallWasDelta { get; private set; }
+
+        /// <summary>마지막 변경분 시도가 실패해 전체 팩으로 넘어간 사유 (없으면 null).</summary>
+        public string LastAudioDeltaFailure { get; private set; }
+
+        private bool TryInstallAudioDelta(ReleaseManifest m, string cacheDir, string workDir,
+                                          Action<UpdateProgress> progress, CancellationToken ct)
+        {
+            LastAudioInstallWasDelta = false;
+            LastAudioDeltaFailure = null;
+            string installed;
+            try
+            {
+                installed = AudioPack.Installed(cacheDir);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+            if (!m.AudioDeltaApplies(installed))
+                return false;
+            AudioAsset a = m.AudioDelta.Asset;
+            string zip = Path.Combine(workDir, a.Name);
+            try
+            {
+                Guard("작업 폴더 준비", () => Directory.CreateDirectory(workDir));
+                ProbeWritable(cacheDir);
+                FetchVerified(AssetUrl(m.AudioTag, a.Name), zip, a.Sha256, a.Name, 1, 1, progress, ct);
+                ct.ThrowIfCancellationRequested();
+                // 풀다 멈추면 표식이 incomplete:<새 팩> — 다음엔 변경분이 안 맞아 전체 팩을 받는다
+                Guard("음성 팩 표식", () => AudioPack.WriteMarker(cacheDir, AudioPack.IncompletePrefix + m.AudioPack));
+                progress?.Invoke(new UpdateProgress(UpdateStage.Extracting, 1, 1, a.Name, 0, -1));
+                Guard("음성 팩 변경분 풀기", () => SafeZip.ExtractRootFiles(zip, cacheDir, ".wav",
+                    (done, total) => progress?.Invoke(
+                        new UpdateProgress(UpdateStage.Extracting, 1, 1, a.Name, done, total))));
+                Guard("음성 팩 표식", () => AudioPack.WriteMarker(cacheDir, m.AudioPack));
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (UpdateException ex) when (ex.Kind == UpdateErrorKind.Cancelled)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                LastAudioDeltaFailure = ex.Message;
+                TryDeleteFile(zip);
+                return false;
+            }
+            TryDeleteFile(zip);
+            LastAudioInstallWasDelta = true;
+            progress?.Invoke(new UpdateProgress(UpdateStage.Done, 1, 1, m.AudioPack, 1, 1));
+            return true;
         }
 
         private void InstallAudioPackCore(ReleaseManifest m, string cacheDir, string workDir,

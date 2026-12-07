@@ -64,6 +64,10 @@ fi
 
 AUDIO_TAG=$(kv audio_tag "$MAN")
 IFS=, read -r -a names <<< "$(kv audio_assets "$MAN")"
+# 변경분 zip도 받는다 — 설치 흐름 검사가 이전 팩 사용자의 변경분 경로도 돈다
+if [ -n "$(kv audio_delta_asset "$MAN")" ]; then
+    names+=("$(kv audio_delta_asset "$MAN")")
+fi
 AUDIO_ARGS=(--audio-dir "$AUDIO")
 mkdir -p "$AUDIO"
 for n in "${names[@]}"; do

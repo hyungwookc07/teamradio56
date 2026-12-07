@@ -390,6 +390,71 @@ if [ -n "$PWSH" ]; then
         cat "$OUT/rel/ci3.log" "$OUT/rel/ci3-check.log" 2> /dev/null || true
         fail=1
     fi
+    # 변경분 음성 팩 — 작은 가짜 팩 두 개(이전 test-v001 · 새 test-v002)와 변경분 zip을 pack_audio로 만들고,
+    # release.ps1이 매니페스트에 audio_delta_*를 쓰고 -AudioDir에서 변경분 zip을 확인하는지, 사용자 흐름이
+    # 전체 설치와 이전 팩 사용자의 변경분 설치를 둘 다 해내는지 (ReleaseCheck DeltaFlow) 본다
+    if python3 -I - "$OUT/rel/delta" > "$OUT/rel/delta-make.log" 2>&1 <<'DELTA'
+import os, sys
+sys.path.insert(0, "tools")
+import pack_audio as pa
+out = sys.argv[1]
+cache = os.path.join(out, "cache")
+os.makedirs(cache)
+first = ("_seg1_click.wav", "_seg1_tail.wav")
+old = {"_seg1_click.wav": 40, "_seg1_tail.wav": 40, "a_rfx3.wav": 900, "b_seg1.wav": 700}
+new = dict(old, **{"c_seg1.wav": 800, "d_rfx3.wav": 600})
+for n, z in new.items():
+    pa._wav(os.path.join(cache, n), z)
+prev_dir, pack_dir = os.path.join(out, "prev"), os.path.join(out, "pack")
+prev_assets = pa.build_pack(cache, "test-v001", prev_dir, old, 1500, first)
+assets = pa.build_pack(cache, "test-v002", pack_dir, new, 1500, first)
+delta = pa.build_delta(cache, "test-v002", "test-v001", pa.zip_entries(prev_dir, prev_assets), new, pack_dir, 1500)
+assert delta is not None
+text = "pack=test-v001\ntag=audio-test-v001\n" + "".join("asset={},{},{}\n".format(*a) for a in prev_assets)
+pa.write_atomic(os.path.join(out, "audio_pack.txt"), pa.rewrite_descriptor(text, "test-v002", "audio-test-v002", assets, delta))
+DELTA
+    then
+        DELTA_LINE=$(grep '^delta=' "$OUT/rel/delta/audio_pack.txt")
+        if python3 -I tools/pack_audio.py verify --dir "$OUT/rel/delta/pack" \
+                --descriptor "$OUT/rel/delta/audio_pack.txt" > "$OUT/rel/delta-verify.log" 2>&1 \
+            && "$PWSH" -NoProfile -NonInteractive -File release.ps1 -TestDllDir "$OUT/rel/dlls" \
+                -OutDir "$OUT/rel/ci4/assets" -Notes "변경분 검증" \
+                -AudioPackFile "$OUT/rel/delta/audio_pack.txt" -AudioDir "$OUT/rel/delta/pack" \
+                > "$OUT/rel/ci4.log" 2>&1 \
+            && grep -qx 'audio_delta_from=test-v001' "$OUT/rel/ci4/assets/teamradio56-release.txt" \
+            && grep -qx "audio_delta_asset=$(cut -d, -f2 <<< "$DELTA_LINE")" "$OUT/rel/ci4/assets/teamradio56-release.txt" \
+            && grep -qx "audio_delta_sha256=$(cut -d, -f3 <<< "$DELTA_LINE")" "$OUT/rel/ci4/assets/teamradio56-release.txt" \
+            && "$RUNNER" --release-check "$OUT/rel/delta/audio_pack.txt" \
+                --manifest "$OUT/rel/ci4/assets/teamradio56-release.txt" --audio-dir "$OUT/rel/delta/pack" \
+                > "$OUT/rel/ci4-check.log" 2>&1 \
+            && grep -q '변경분 test-v001 → test-v002 설치 흐름 확인' "$OUT/rel/ci4-check.log"; then
+            echo "✅ 변경분 음성 팩 — pack_audio verify · release.ps1 audio_delta_* · 이전 팩 사용자 변경분 설치"
+        else
+            echo "❌ 변경분 음성 팩 흐름 실패:"
+            cat "$OUT/rel/delta-verify.log" "$OUT/rel/ci4.log" "$OUT/rel/ci4-check.log" 2> /dev/null | tail -40 || true
+            fail=1
+        fi
+        # 변경분 zip을 빼먹은 -AudioDir은 release.ps1이 거부해야 한다
+        mkdir -p "$OUT/rel/delta/nodelta"
+        cp "$OUT/rel/delta/pack/"*of*.zip "$OUT/rel/delta/nodelta/"
+        if "$PWSH" -NoProfile -NonInteractive -File release.ps1 -TestDllDir "$OUT/rel/dlls" \
+            -OutDir "$OUT/rel/ci5/assets" -Notes "변경분 검증" \
+            -AudioPackFile "$OUT/rel/delta/audio_pack.txt" -AudioDir "$OUT/rel/delta/nodelta" \
+            > "$OUT/rel/ci5.log" 2>&1; then
+            echo "❌ release.ps1이 변경분 zip 없는 -AudioDir을 받아들였습니다"
+            fail=1
+        elif grep -q 'teamradio56_test_v002_from_test_v001.zip' "$OUT/rel/ci5.log"; then
+            echo "✅ release.ps1 — 변경분 zip 없는 -AudioDir 거부"
+        else
+            echo "❌ release.ps1이 변경분 zip 없는 -AudioDir을 다른 이유로 거부:"
+            tail -5 "$OUT/rel/ci5.log"
+            fail=1
+        fi
+    else
+        echo "❌ 변경분 음성 팩 가짜 팩 만들기 실패:"
+        cat "$OUT/rel/delta-make.log"
+        fail=1
+    fi
     if timeout 60 "$PWSH" -NoProfile -NonInteractive -File release.ps1 -Ci -TestDllDir "$OUT/rel/dlls" \
         -OutDir "$OUT/rel/ci2/assets" -MetaDir "$OUT/rel/ci2/meta" -ExpectTag v0.0.0 \
         > "$OUT/rel/ci2.log" 2>&1; then

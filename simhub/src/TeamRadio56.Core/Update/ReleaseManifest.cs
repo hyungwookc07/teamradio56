@@ -21,6 +21,22 @@ namespace TeamRadio56.Core.Update
     }
 
     /// <summary>
+    /// 변경분 음성 팩 — 이전 팩(From)이 설치된 사용자는 이 zip 하나만 받는다 (새 팩에만 있는 클립).
+    /// 매니페스트 키 audio_delta_from · audio_delta_asset · audio_delta_sha256 · audio_delta_size.
+    /// </summary>
+    public sealed class AudioDelta
+    {
+        public string From { get; }
+        public AudioAsset Asset { get; }
+
+        public AudioDelta(string from, AudioAsset asset)
+        {
+            From = from;
+            Asset = asset;
+        }
+    }
+
+    /// <summary>
     /// 릴리스 매니페스트 (teamradio56-release.txt) — UTF-8 key=value 줄, '#' 주석,
     /// 모르는 키는 무시. GitHub API/JSON 없이 releases/latest/download 로 받는다.
     /// </summary>
@@ -39,7 +55,31 @@ namespace TeamRadio56.Core.Update
         public IReadOnlyList<AudioAsset> AudioAssets { get; private set; } = new AudioAsset[0];
         public string Notes { get; private set; } = "";
 
+        /// <summary>변경분 음성 팩 (없거나 형식이 틀리면 null — 그때는 전체 팩을 받는다).</summary>
+        public AudioDelta AudioDelta { get; private set; }
+
+        /// <summary>
+        /// audio_delta_* 키가 있는데 쓸 수 없는 이유 (없으면 null). 사용자 PC는 전체 팩으로 넘어가면 되니
+        /// 매니페스트 전체를 거부하지 않는다 — 릴리스 검사(ReleaseCheck)가 이것으로 막는다.
+        /// </summary>
+        public string AudioDeltaError { get; private set; }
+
         public bool HasAudioPack => AudioPack.Length > 0;
+
+        /// <summary>설치된 팩이 installedPack일 때 받을 크기 — 변경분이 맞으면 그 zip, 아니면 전체 (모르면 -1).</summary>
+        public long AudioDownloadSize(string installedPack)
+        {
+            if (AudioDeltaApplies(installedPack))
+                return AudioDelta.Asset.Size;
+            return AudioTotalSize;
+        }
+
+        /// <summary>설치된 팩(표식, incomplete:… 아님)이 변경분의 이전 팩인가.</summary>
+        public bool AudioDeltaApplies(string installedPack)
+        {
+            return AudioDelta != null && !string.IsNullOrEmpty(installedPack)
+                && string.Equals(installedPack, AudioDelta.From, StringComparison.Ordinal);
+        }
 
         /// <summary>음성 팩 전체 크기 — 하나라도 모르면 -1.</summary>
         public long AudioTotalSize
@@ -141,8 +181,41 @@ namespace TeamRadio56.Core.Update
                     assets.Add(new AudioAsset(names[i], Hash(hashes[i], "audio_sha256"), size));
                 }
                 m.AudioAssets = assets;
+                ParseDelta(m, kv, seen);
             }
             return m;
+        }
+
+        /// <summary>변경분 키 — 틀리면 AudioDelta는 null, 사유는 AudioDeltaError (매니페스트는 그대로 쓴다).</summary>
+        private static void ParseDelta(ReleaseManifest m, Dictionary<string, string> kv, HashSet<string> assetNames)
+        {
+            kv.TryGetValue("audio_delta_from", out string from);
+            kv.TryGetValue("audio_delta_asset", out string name);
+            kv.TryGetValue("audio_delta_sha256", out string sha);
+            kv.TryGetValue("audio_delta_size", out string sizeText);
+            if (string.IsNullOrEmpty(from) && string.IsNullOrEmpty(name)
+                && string.IsNullOrEmpty(sha) && string.IsNullOrEmpty(sizeText))
+                return;
+            string why = null;
+            long size = 0;
+            if (string.IsNullOrEmpty(from) || string.IsNullOrEmpty(name)
+                || string.IsNullOrEmpty(sha) || string.IsNullOrEmpty(sizeText))
+                why = "audio_delta_from·asset·sha256·size 중 일부만 있음";
+            else if (!IsSafeName(from) || from == m.AudioPack)
+                why = "audio_delta_from 값이 잘못됨: " + from;
+            else if (!IsSafeName(name) || !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+                     || assetNames.Contains(name))
+                why = "audio_delta_asset 이름이 잘못됨: " + name;
+            else if (!Sha256Util.IsHex64(sha))
+                why = "audio_delta_sha256는 64자리 16진수여야 한다: " + sha;
+            else if (!long.TryParse(sizeText, NumberStyles.None, CultureInfo.InvariantCulture, out size) || size <= 0)
+                why = "audio_delta_size 값이 잘못됨: " + sizeText;
+            if (why != null)
+            {
+                m.AudioDeltaError = why;
+                return;
+            }
+            m.AudioDelta = new AudioDelta(from, new AudioAsset(name, sha.ToLowerInvariant(), size));
         }
 
         private static string Required(Dictionary<string, string> kv, string key)

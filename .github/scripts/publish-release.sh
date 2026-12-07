@@ -80,6 +80,12 @@ json=$(gh release view "$AUDIO_TAG" --repo "$REPO" --json isDraft,assets) || err
 IFS=, read -r -a names <<< "$(kv audio_assets "$MAN")"
 IFS=, read -r -a shas <<< "$(kv audio_sha256 "$MAN")"
 IFS=, read -r -a sizes <<< "$(kv audio_size "$MAN")"
+# 변경분 zip (이전 팩 사용자용) — 매니페스트에 있으면 같은 릴리스에 있어야 한다
+if [ -n "$(kv audio_delta_asset "$MAN")" ]; then
+    names+=("$(kv audio_delta_asset "$MAN")")
+    shas+=("$(kv audio_delta_sha256 "$MAN")")
+    sizes+=("$(kv audio_delta_size "$MAN")")
+fi
 for i in "${!names[@]}"; do
     row=$(jq -c --arg n "${names[$i]}" '.assets[] | select(.name == $n)' <<< "$json")
     [ -n "$row" ] || err "$AUDIO_TAG 에 ${names[$i]} 없음"

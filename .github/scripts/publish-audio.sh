@@ -39,11 +39,17 @@ parsed=$(python3 -I tools/pack_audio.py descriptor --print "$NEWDESC")
 [ "$(sed -n 's/^PACK=//p' <<< "$parsed")" = "$PACK" ] || err "새 기술자의 pack ≠ $PACK"
 [ "$(sed -n 's/^TAG=//p' <<< "$parsed")" = "$TAG" ] || err "새 기술자의 tag ≠ $TAG"
 read -r -a ASSETS <<< "$(sed -n 's/^ASSETS=//p' <<< "$parsed")"
+# 변경분 zip (이전팩:이름:sha256:크기, 없으면 빈 값) — 이전 팩 사용자가 이것만 받는다
+DELTA=$(sed -n 's/^DELTA=//p' <<< "$parsed")
+UPLOADS=("${ASSETS[@]}")
+if [ -n "$DELTA" ]; then
+    UPLOADS+=("${DELTA#*:}")
+fi
 zips=()
-for a in "${ASSETS[@]}"; do
+for a in "${UPLOADS[@]}"; do
     zips+=("$SRC/${a%%:*}")
 done
-# 올릴 파일은 기술자의 zip뿐 (위 verify가 각 zip의 sha256을 기술자와 맞췄다)
+# 올릴 파일은 기술자의 zip뿐 — asset 줄과 변경분 (위 verify가 각 zip의 sha256을 기술자와 맞췄다)
 n=$(find "$SRC" -mindepth 1 -maxdepth 1 | wc -l)
 [ "$n" = "${#zips[@]}" ] || err "$SRC 에 기술자 zip ${#zips[@]}개가 아닌 ${n}개가 있습니다"
 # 게시 전 관문 — scan 잡 보고서가 바로 이 zip들을 깨끗하다고 했는지
@@ -66,7 +72,7 @@ notes=$(mktemp)
 cat > "$notes" <<NOTES
 설정 화면 [음성 팩 업데이트]가 받는 자산 전용 릴리스 — 지우거나 자산을 바꾸지 말 것(매니페스트가 sha256으로 고정).
 
-- 팩: $PACK (zip ${#zips[@]}개)
+- 팩: $PACK (zip ${#ASSETS[@]}개$([ -n "$DELTA" ] && echo " + 이전 팩 ${DELTA%%:*} 사용자용 변경분 zip"))
 - 렌더 실행: $RUN_URL
 - 소스 커밋: $SHA
 - 게시 전 Microsoft Defender 검사: zip과 그 안의 파일 위협 없음 (엔진 $(_av_kv engine_version "$AV"), 서명 $(_av_kv antivirus_signature_version "$AV"), 서명 갱신 $(_av_kv signature_updated "$AV"))
@@ -128,7 +134,7 @@ gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease --latest=false 
     || err "기술자는 push됐는데 공개에 실패 — publish 잡만 다시 실행(Re-run failed jobs)하거나 gh release edit $TAG --repo $REPO --draft=false --prerelease --latest=false 로 마저 공개하세요 (그 전까지 플러그인 릴리스 게이트가 거부합니다)"
 
 # 6. 사용자 경로로 확인
-for a in "${ASSETS[@]}"; do
+for a in "${UPLOADS[@]}"; do
     IFS=: read -r name sha _ <<< "$a"
     got=$(curl -fsSL --retry 5 --retry-all-errors "https://github.com/$REPO/releases/download/$TAG/$name" \
         | sha256sum | cut -d' ' -f1)

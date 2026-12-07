@@ -129,6 +129,12 @@ parsed=$(python3 -I tools/pack_audio.py descriptor --print "$DESC") || problem "
 PACK=$(sed -n 's/^PACK=//p' <<< "$parsed")
 TAG=$(sed -n 's/^TAG=//p' <<< "$parsed")
 read -r -a ASSETS <<< "$(sed -n 's/^ASSETS=//p' <<< "$parsed")"
+# 변경분 zip (이전팩:이름:sha256:크기) — 있으면 받아서 build 잡이 같이 검사한다 (매니페스트가 가리킨다)
+DELTA=$(sed -n 's/^DELTA=//p' <<< "$parsed")
+FILES=("${ASSETS[@]}")
+if [ -n "$DELTA" ]; then
+    FILES+=("${DELTA#*:}")
+fi
 
 if [ "$TAG" != "audio-$PACK" ]; then
     stale "audio_pack.txt의 tag=$TAG 는 audio-<pack> 릴리스가 아닙니다 (CI 릴리스는 audio-<pack> 릴리스만 참조)"
@@ -150,7 +156,7 @@ if [ "$(jq -r .isPrerelease <<< "$json")" != true ]; then
     echo "::warning::$TAG 가 프리릴리스가 아닙니다 — latest가 될 수 있습니다 (gh release edit $TAG --prerelease --latest=false)"
 fi
 
-for a in "${ASSETS[@]}"; do
+for a in "${FILES[@]}"; do
     IFS=: read -r name sha size <<< "$a"
     row=$(jq -c --arg n "$name" '.assets[] | select(.name == $n)' <<< "$json")
     [ -n "$row" ] || problem "$TAG 릴리스에 $name 이(가) 없습니다"
@@ -169,7 +175,7 @@ done
 python3 -I tools/pack_audio.py verify --dir "$ZIPS" --descriptor "$DESC" \
     || problem "음성 팩 zip이 기술자와 다릅니다"
 n=$(find "$ZIPS" -mindepth 1 -maxdepth 1 | wc -l)
-[ "$n" = "${#ASSETS[@]}" ] || problem "$ZIPS 에 기술자 zip ${#ASSETS[@]}개가 아닌 ${n}개가 있습니다"
+[ "$n" = "${#FILES[@]}" ] || problem "$ZIPS 에 기술자 zip ${#FILES[@]}개가 아닌 ${n}개가 있습니다"
 PACK_FILES=true
 expected_names
 if ! python3 -I tools/pack_audio.py verify --dir "$ZIPS" --descriptor "$DESC" --expect-names "$EXPECTED"; then
@@ -177,5 +183,5 @@ if ! python3 -I tools/pack_audio.py verify --dir "$ZIPS" --descriptor "$DESC" --
 fi
 
 emit false "$PACK" true
-echo "- ✅ 음성 팩 $PACK ($TAG): zip ${#ASSETS[@]}개 크기·sha256·멘트 집합 확인 (build 잡이 Defender로 검사)" >> "$SUMMARY"
+echo "- ✅ 음성 팩 $PACK ($TAG): zip ${#ASSETS[@]}개$([ -n "$DELTA" ] && echo " + 변경분(이전 팩 ${DELTA%%:*})") 크기·sha256·멘트 집합 확인 (build 잡이 Defender로 검사)" >> "$SUMMARY"
 echo "✅ 음성 팩 릴리스 $TAG 확인"

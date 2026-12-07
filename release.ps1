@@ -163,6 +163,7 @@ if (-not (Test-Path -LiteralPath $packFile)) { Fail "음성 팩 기술자가 없
 $PackId = ""
 $AudioTag = ""
 $AudioAssets = @()
+$AudioDelta = $null       # 변경분 zip (이전 팩 사용자용, 선택) — delta=이전팩,이름,sha256,크기
 foreach ($raw in (Get-Content -LiteralPath $packFile -Encoding UTF8)) {
     $line = $raw.Trim()
     if ($line -eq "" -or $line.StartsWith("#")) { continue }
@@ -189,12 +190,34 @@ foreach ($raw in (Get-Content -LiteralPath $packFile -Encoding UTF8)) {
             }
             $AudioAssets += New-Object PSObject -Property @{ Name = $name; Sha = $sha; Size = [int64]$sizeText }
         }
+        "delta" {
+            $parts = $val.Split(",")
+            if ($parts.Count -ne 4) { Fail "delta 줄은 이전팩,이름,sha256,크기 네 칸이어야 합니다: $line" }
+            if ($null -ne $AudioDelta) { Fail "delta 줄이 두 개입니다" }
+            $base = $parts[0].Trim()
+            $name = $parts[1].Trim()
+            $sha = $parts[2].Trim().ToLowerInvariant()
+            $sizeText = $parts[3].Trim()
+            if (-not (Test-SafeName $base)) { Fail "delta 이전 팩 이름이 잘못됨: $base" }
+            if (-not (Test-SafeName $name) -or -not $name.ToLowerInvariant().EndsWith(".zip")) {
+                Fail "delta 이름이 잘못됨: $name"
+            }
+            if ($sha -notmatch '^[0-9a-f]{64}$') { Fail "delta sha256이 64자리 16진수가 아닙니다: $name" }
+            if ($sizeText -notmatch '^[0-9]+$' -or [int64]$sizeText -le 0) { Fail "delta 크기가 잘못됨: $name" }
+            $AudioDelta = New-Object PSObject -Property @{ Base = $base; Name = $name; Sha = $sha; Size = [int64]$sizeText }
+        }
         default { Fail "audio_pack.txt에 모르는 키: $key" }
     }
 }
 if (-not (Test-SafeName $PackId)) { Fail "audio_pack.txt의 pack이 비었거나 잘못됨: '$PackId'" }
 if (-not (Test-SafeName $AudioTag)) { Fail "audio_pack.txt의 tag가 비었거나 잘못됨: '$AudioTag'" }
 if ($AudioAssets.Count -eq 0) { Fail "audio_pack.txt에 asset 줄이 없습니다" }
+if ($null -ne $AudioDelta) {
+    if ($AudioDelta.Base -eq $PackId) { Fail "audio_pack.txt의 delta 이전 팩이 이 팩($PackId)과 같습니다" }
+    foreach ($a in $AudioAssets) {
+        if ($a.Name -eq $AudioDelta.Name) { Fail "delta 이름이 asset과 같습니다: $($a.Name)" }
+    }
+}
 if ($AudioTag.StartsWith("audio-") -and $AudioTag -ne "audio-$PackId") {
     Fail "audio_pack.txt의 tag($AudioTag)가 audio-$PackId 가 아닙니다"
 }
@@ -206,6 +229,9 @@ $audioTotal = [int64]0
 foreach ($a in $AudioAssets) { $audioTotal += $a.Size }
 Write-Host ("음성 팩 {0}: zip {1}개, {2:N1} MB — 자산 위치 {3}{4}" -f $PackId, $AudioAssets.Count,
     ($audioTotal / 1MB), $AudioTag, $(if ($AudioHere) { " (이번 릴리스)" } else { "" }))
+if ($null -ne $AudioDelta) {
+    Write-Host ("  변경분: {0} 사용자는 {1} ({2:N2} MB)만 받는다" -f $AudioDelta.Base, $AudioDelta.Name, ($AudioDelta.Size / 1MB))
+}
 
 # ── 3. 출력 폴더 ─────────────────────────────────────────────────────────
 if ($OutDir -eq "") {
@@ -334,9 +360,11 @@ $pluginSha = Get-Sha256 $pluginZip
 
 # ── 7. 음성 팩 zip 확인 (-AudioDir) ──────────────────────────────────────
 $uploadAudio = @()
+$audioZips = @($AudioAssets)
+if ($null -ne $AudioDelta) { $audioZips += $AudioDelta }
 if ($AudioDir -ne "") {
     Step "음성 팩 zip 확인 ($AudioDir)"
-    foreach ($a in $AudioAssets) {
+    foreach ($a in $audioZips) {
         $p = Join-Path $AudioDir $a.Name
         if (-not (Test-Path -LiteralPath $p)) { Fail "음성 팩 zip이 없습니다: $p" }
         if ((Get-Item -LiteralPath $p).Length -ne $a.Size) { Fail "크기가 audio_pack.txt와 다릅니다: $($a.Name)" }
@@ -360,7 +388,7 @@ if ($AudioDir -ne "") {
         Warn "음성 팩은 이미 $AudioTag 릴리스에 있으므로 이번 릴리스에는 올리지 않습니다"
     }
 } elseif ($AudioHere) {
-    Warn "audio_pack.txt의 tag가 이번 태그($Tag)입니다 — 팩 zip $($AudioAssets.Count)개를 이 릴리스에 함께 올려야 합니다 (-AudioDir <zip 폴더>)"
+    Warn "audio_pack.txt의 tag가 이번 태그($Tag)입니다 — 팩 zip $($audioZips.Count)개를 이 릴리스에 함께 올려야 합니다 (-AudioDir <zip 폴더>)"
 }
 
 # ── 8. 매니페스트 ────────────────────────────────────────────────────────
@@ -378,6 +406,15 @@ $lines = @(
     ("audio_sha256=" + (($AudioAssets | ForEach-Object { $_.Sha }) -join ",")),
     ("audio_size=" + (($AudioAssets | ForEach-Object { $_.Size }) -join ","))
 )
+if ($null -ne $AudioDelta) {
+    # 이전 팩 사용자는 이 zip만 받는다 — 옛 플러그인은 모르는 키라 무시하고 전체 팩을 받는다
+    $lines += @(
+        "audio_delta_from=$($AudioDelta.Base)",
+        "audio_delta_asset=$($AudioDelta.Name)",
+        "audio_delta_sha256=$($AudioDelta.Sha)",
+        "audio_delta_size=$($AudioDelta.Size)"
+    )
+}
 if ($noteLine -ne "") { $lines += "notes=$noteLine" }
 $manifestPath = Join-Path $OutDir $ManifestName
 Write-Utf8NoBom $manifestPath (($lines -join "`n") + "`n")

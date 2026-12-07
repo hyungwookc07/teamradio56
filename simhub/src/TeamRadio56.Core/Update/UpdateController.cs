@@ -179,7 +179,12 @@ namespace TeamRadio56.Core.Update
                     throw;
                 }
                 RefreshInstalledPack(m, cache, m.AudioPack);
-                FileLog.Info("음성 팩 설치 완료: {0} ({1})", m.AudioPack, cache);
+                if (_service.LastAudioDeltaFailure != null)
+                    FileLog.Warn("음성 팩 변경분을 쓰지 못해 전체 팩으로 설치했습니다: " + _service.LastAudioDeltaFailure);
+                FileLog.Info("음성 팩 설치 완료: {0} ({1}){2}", m.AudioPack, cache,
+                    _service.LastAudioInstallWasDelta
+                        ? " — 변경분만 받음 (" + m.AudioDelta.From + "에서, " + m.AudioDelta.Asset.Name + ")"
+                        : "");
             });
         }
 

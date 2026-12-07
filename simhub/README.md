@@ -351,7 +351,23 @@ pack=kokoro-v016
 tag=audio-kokoro-v016
 asset=teamradio56_kokoro_v016_1of7.zip,<sha256>,<바이트 수>
 ...
+delta=kokoro-v015,teamradio56_kokoro_v016_from_kokoro_v015.zip,<sha256>,<바이트 수>
 ```
+
+**변경분 zip (`delta=`, 선택)** — 이전 팩이 설치된 사용자는 전체 팩(약 180 MB) 대신 새 팩에만 있는
+클립을 모은 zip 하나만 받는다. 클립 이름은 목소리·톤·문장·효과 버전의 해시라 이름이 같으면 같은
+소리이므로, 이름 집합만 비교해 만든다. audio-pack의 pack 잡이 렌더 뒤 지금 기술자가 가리키는 이전 팩
+zip을 공개 주소에서 받아 기술자와 대조하고(`pack_audio.py verify --no-delta`) `pack_audio.py build
+--prev-dir`가 변경분 zip을 같은 폴더에 만들어 기술자에 `delta=` 줄을 쓴다. 이전 팩을 못 받거나
+기술자와 다르거나, 변경분이 zip 하나 한도(24 MiB, 비압축)를 넘으면(효과 버전이 바뀌어 전부 새 이름
+등) 변경분 없이 전체만 낸다. 변경분 zip도 팩 zip과 똑같이 scan 잡 Defender 검사 → publish 보고서
+대조 → 같은 `audio-<pack>` 릴리스 → 공개 주소 sha256 확인을 거친다 (`pack_audio.py verify`는 그
+항목이 팩 zip 항목의 부분집합인지도 본다). 플러그인 릴리스는 매니페스트에 `audio_delta_from` ·
+`audio_delta_asset` · `audio_delta_sha256` · `audio_delta_size`를 더하고(check-audio-release가 변경분도
+받아 build의 Defender 검사가 같이 보고, publish-release가 팩 릴리스에 있는지 다시 확인한다), 옛
+플러그인은 모르는 키라 무시하고 전체를 받는다. 플러그인(`UpdateService.InstallAudioPack`)은 설치된
+팩 표식이 `audio_delta_from`과 같을 때만 변경분을 받고(미완료 표식이면 전체), 그 길이 실패하면(없음·
+검증·풀기) 전체 팩으로 다시 한다 — 취소는 그대로 취소. 설정 화면의 크기도 변경분 크기로 보인다.
 
 - **멘트 집합이 바뀔 때만** 새 팩. 보통은 릴리스 실행이 알아서 만든다(위 3단계 — 기술자는
   main에 커밋). 따로 만들려면 Actions → **audio-pack** → Run workflow, `pack`에 **새 ID**

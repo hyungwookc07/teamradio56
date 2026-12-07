@@ -472,7 +472,8 @@ namespace TeamRadio56.SimHub
             UpdateState st = u != null ? u.State : null;
             if (st == null || !st.CanInstallAudio)
                 return;
-            long size = st.Check.Latest.AudioTotalSize;
+            // 이전 팩이 설치돼 있으면 변경분 zip 크기 (UpdateService가 그 zip만 받는다)
+            long size = st.Check.AudioDownloadSize;
             string text = string.Format(L("upd_confirm_audio"), st.Check.Latest.AudioPack,
                 size > 0 ? string.Format(L("upd_confirm_size"), FormatBytes(size)) : "");
             if (Confirm(text))
@@ -728,7 +729,7 @@ namespace TeamRadio56.SimHub
                 audio = string.Format(L("upd_audio_none_in_release"), PackName(check.InstalledAudioPack));
             else if (check.AudioUpdateAvailable)
             {
-                long size = check.Latest.AudioTotalSize;
+                long size = check.AudioDownloadSize;
                 audio = string.Format(L("upd_audio_new"), PackName(check.InstalledAudioPack),
                     check.Latest.AudioPack,
                     size > 0 ? string.Format(L("upd_audio_size"), FormatBytes(size)) : "");

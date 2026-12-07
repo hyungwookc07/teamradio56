@@ -187,10 +187,42 @@ jobs:
           fi
           rm -f "${marks[@]}"
           echo "✅ 샤드 $n개, 합친 캐시: $(find audio_cache -maxdepth 1 -type f | wc -l)개 파일"
+      # 이전 팩 사용자가 변경분만 받게 — 지금 기술자가 가리키는 팩 zip을 공개 주소에서 받아 둔다 (팩 zip은
+      # 클립 이름 = 문장 해시라 이름 집합만 비교한다). 못 받거나 기술자와 다르면 변경분 없이 전체 팩만 (경고)
+      - name: 이전 팩 받기 (변경분 zip용 — 실패하면 전체 팩만)
+        id: prev
+        run: |
+          prev="$RUNNER_TEMP/prev-pack"
+          mkdir -p "$prev"
+          parsed=$(python3 -I tools/pack_audio.py descriptor --print voice_lines/audio_pack.txt)
+          old_pack=$(sed -n 's/^PACK=//p' <<< "$parsed")
+          old_tag=$(sed -n 's/^TAG=//p' <<< "$parsed")
+          read -r -a assets <<< "$(sed -n 's/^ASSETS=//p' <<< "$parsed")"
+          if [ "$old_pack" = "$PACK" ]; then
+            echo "::notice::기술자가 이미 $PACK 입니다 — 변경분 zip 없음"
+            exit 0
+          fi
+          for a in "${assets[@]}"; do
+            name=${a%%:*}
+            if ! curl -fsSL --retry 5 --retry-all-errors -o "$prev/$name" \
+              "https://github.com/$REPO/releases/download/$old_tag/$name"; then
+              echo "::warning::이전 팩 $old_pack 의 $name 을(를) 받지 못했습니다 — 변경분 zip 없이 전체 팩만 냅니다"
+              exit 0
+            fi
+          done
+          if ! python3 -I tools/pack_audio.py verify --dir "$prev" --descriptor voice_lines/audio_pack.txt --no-delta; then
+            echo "::warning::이전 팩 $old_pack zip이 기술자와 다릅니다 — 변경분 zip 없이 전체 팩만 냅니다"
+            exit 0
+          fi
+          echo "dir=$prev" >> "$GITHUB_OUTPUT"
+          echo "✅ 이전 팩 $old_pack ($old_tag) zip ${#assets[@]}개 — 변경분 zip을 만든다"
       - name: zip 분할 + 기술자 갱신
+        env:
+          PREV_DIR: ${{ steps.prev.outputs.dir }}
         run: |
           python tools/pack_audio.py build --cache audio_cache --pack "$PACK" \
-            --out "dist/audio/$PACK" --descriptor voice_lines/audio_pack.txt --tag "audio-$PACK"
+            --out "dist/audio/$PACK" --descriptor voice_lines/audio_pack.txt --tag "audio-$PACK" \
+            ${PREV_DIR:+--prev-dir "$PREV_DIR"}
           cp voice_lines/audio_pack.txt "dist/audio/audio_pack.txt"
           git diff -- voice_lines/audio_pack.txt
       - name: 렌더 후 게이트 (실캐시 100% Resolve + 새 zip 기술자 대조 + 음성 팩 설치 흐름)

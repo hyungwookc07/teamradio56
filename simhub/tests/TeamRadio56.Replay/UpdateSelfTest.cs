@@ -41,6 +41,7 @@ namespace TeamRadio56.Replay
                 Section(".old 정리", Cleanup);
                 Section("음성 팩 표식·휴리스틱", Markers);
                 Section("음성 팩 설치", AudioInstall);
+                Section("음성 팩 변경분 설치", AudioDeltaInstall);
                 Section("확인 주기", Schedule);
                 Section("업데이트 컨트롤러 (백그라운드 흐름)", Controller);
                 Section("HTTP 다운로더 (로컬 서버)", Http);
@@ -230,6 +231,35 @@ namespace TeamRadio56.Replay
             Throws(UpdateErrorKind.BadManifest, () => ReleaseManifest.Parse(ManifestText(audio:
                 "audio_pack=k\naudio_tag=v1\naudio_assets=a.zip\naudio_sha256=" + ShaA + "\naudio_size=0\n")),
                 "audio_size 0");
+            // 변경분 — 이전 팩 사용자는 그 zip만. 틀린 변경분은 매니페스트를 거부하지 않고 없는 것으로 (전체 팩)
+            string delta = "audio_delta_from=kokoro-v014\r\naudio_delta_asset=d.zip\r\naudio_delta_sha256="
+                           + ShaB.ToUpperInvariant() + "\r\naudio_delta_size=7\r\n";
+            ReleaseManifest md = ReleaseManifest.Parse(ManifestText(extra: delta));
+            Check(md.AudioDelta != null && md.AudioDelta.From == "kokoro-v014" && md.AudioDelta.Asset.Name == "d.zip"
+                  && md.AudioDelta.Asset.Sha256 == ShaB && md.AudioDelta.Asset.Size == 7 && md.AudioDeltaError == null,
+                  "변경분 해석 (sha 소문자화)");
+            Check(md.AudioDeltaApplies("kokoro-v014") && !md.AudioDeltaApplies("kokoro-v013")
+                  && !md.AudioDeltaApplies(null) && !md.AudioDeltaApplies(AudioPack.IncompletePrefix + "kokoro-v014"),
+                  "변경분은 표식이 이전 팩일 때만");
+            Check(md.AudioDownloadSize("kokoro-v014") == 7 && md.AudioDownloadSize("kokoro-v013") == 300
+                  && new UpdateCheck(md, "0.16.0", "kokoro-v014").AudioDownloadSize == 7,
+                  "받을 크기 = 변경분 / 전체");
+            Check(m.AudioDelta == null && m.AudioDeltaError == null, "변경분 없는 매니페스트");
+            foreach (var (bad, what) in new[]
+            {
+                (delta.Replace("audio_delta_size=7", "audio_delta_size=0"), "크기 0"),
+                (delta.Replace("audio_delta_asset=d.zip\r\n", ""), "asset 빠짐"),
+                (delta.Replace("d.zip", "p1.zip"), "asset이 팩 zip과 같음"),
+                (delta.Replace("d.zip", "../d.zip"), "asset 경로"),
+                (delta.Replace("kokoro-v014", "kokoro-v015"), "이전 팩 = 이 팩"),
+                (delta.Replace(ShaB.ToUpperInvariant(), "xyz"), "sha 형식"),
+            })
+            {
+                ReleaseManifest mb = ReleaseManifest.Parse(ManifestText(extra: bad));
+                Check(mb.AudioDelta == null && mb.AudioDeltaError != null && mb.AudioAssets.Count == 2,
+                      "틀린 변경분 무시 (" + what + ") — 매니페스트는 그대로");
+            }
+
             Throws(UpdateErrorKind.BadManifest, () => ReleaseManifest.Parse(
                 "<!DOCTYPE html><html><body>Sign in to Wi-Fi</body></html>"), "HTML 응답(포털)");
             Throws(UpdateErrorKind.BadManifest, () => ReleaseManifest.Parse(""), "빈 응답");
@@ -704,6 +734,124 @@ namespace TeamRadio56.Replay
             Throws(UpdateErrorKind.BadManifest, () => svc.InstallAudioPack(ReleaseManifest.Parse(
                 "format=1\nversion=0.16.0\ntag=v1\nplugin_asset=p.zip\nplugin_sha256=" + ShaA), cache, work, null,
                 CancellationToken.None), "팩 없는 매니페스트로 설치");
+        }
+
+        // -- 음성 팩 변경분 설치 --------------------------------------------------
+
+        private static void AudioDeltaInstall()
+        {
+            // 새 팩 kokoro-v017 = 전체 zip 2개 (c1.wav가 새 클립) + kokoro-v016 사용자용 변경분 zip (c1만)
+            byte[] f1 = ZipBytes(("a1.wav", B("A1")), ("c1.wav", B("C1")));
+            byte[] f2 = ZipBytes(("b1.wav", B("B1")));
+            byte[] dz = ZipBytes(("c1.wav", B("C1")));
+            string tag = "audio-kokoro-v017";
+            string manifest(string deltaSha) =>
+                "format=1\nversion=0.21.0\ntag=v0.21.0\nplugin_asset=p.zip\nplugin_sha256=" + ShaA + "\n"
+                + "audio_pack=kokoro-v017\naudio_tag=" + tag + "\naudio_assets=k17_1of2.zip,k17_2of2.zip\n"
+                + "audio_sha256=" + Sha256Util.OfBytes(f1) + "," + Sha256Util.OfBytes(f2) + "\n"
+                + "audio_size=" + f1.Length + "," + f2.Length + "\n"
+                + "audio_delta_from=kokoro-v016\naudio_delta_asset=k17_from_k16.zip\n"
+                + "audio_delta_sha256=" + deltaSha + "\naudio_delta_size=" + dz.Length + "\n";
+            string uF1 = Base + "/download/" + tag + "/k17_1of2.zip";
+            string uF2 = Base + "/download/" + tag + "/k17_2of2.zip";
+            string uD = Base + "/download/" + tag + "/k17_from_k16.zip";
+            ReleaseManifest m = ReleaseManifest.Parse(manifest(Sha256Util.OfBytes(dz)));
+            Check(m.AudioDelta != null, "변경분 있는 매니페스트");
+
+            string v16Cache()
+            {
+                string c = NewDir("dcache");
+                File.WriteAllText(Path.Combine(c, "a1.wav"), "A1");
+                File.WriteAllText(Path.Combine(c, "b1.wav"), "B1");
+                AudioPack.WriteMarker(c, "kokoro-v016");
+                return c;
+            }
+
+            // 1) 이전 팩 사용자 → 변경분 zip 하나만
+            var dl = new FakeDownloader();
+            dl.Files[uF1] = f1;
+            dl.Files[uF2] = f2;
+            dl.Files[uD] = dz;
+            var svc = new UpdateService(dl, Base);
+            string cache = v16Cache();
+            string work = NewDir("dwork");
+            Check(new UpdateCheck(m, "0.21.0", AudioPack.Installed(cache)).AudioDownloadSize == dz.Length,
+                  "Check: 받을 크기 = 변경분");
+            var progress = new List<UpdateProgress>();
+            svc.InstallAudioPack(m, cache, work, progress.Add, CancellationToken.None);
+            Check(dl.Requests.SequenceEqual(new[] { uD }), "변경분만 받음 (" + string.Join(", ", dl.Requests) + ")");
+            Check(svc.LastAudioInstallWasDelta && svc.LastAudioDeltaFailure == null, "변경분 설치로 끝남");
+            Check(Text(Path.Combine(cache, "c1.wav")) == "C1" && Text(Path.Combine(cache, "a1.wav")) == "A1",
+                  "새 클립 풀림 · 기존 클립 그대로");
+            Check(AudioPack.Installed(cache) == "kokoro-v017" && !AudioPack.NeedsUpdate(m, cache), "표식 = 새 팩");
+            Check(!Directory.GetFiles(work, "*.zip").Any(), "받은 변경분 zip 정리");
+            Check(progress.Any(p => p.Stage == UpdateStage.Downloading && p.ItemCount == 1)
+                  && progress.Last().Stage == UpdateStage.Done, "변경분 진행률 (1/1) · 완료");
+
+            // 2) 다른 팩(이전 팩 아님) → 전체
+            dl.Requests.Clear();
+            string other = NewDir("dother");
+            AudioPack.WriteMarker(other, "kokoro-v015");
+            svc.InstallAudioPack(m, other, NewDir("dwork2"), null, CancellationToken.None);
+            Check(!dl.Requests.Contains(uD) && dl.Requests.Contains(uF1) && dl.Requests.Contains(uF2)
+                  && !svc.LastAudioInstallWasDelta && AudioPack.Installed(other) == "kokoro-v017",
+                  "다른 팩 사용자 → 전체 팩");
+
+            // 3) 중단된 설치(incomplete:…) → 전체
+            dl.Requests.Clear();
+            string broken = v16Cache();
+            AudioPack.WriteMarker(broken, AudioPack.IncompletePrefix + "kokoro-v017");
+            svc.InstallAudioPack(m, broken, NewDir("dwork3"), null, CancellationToken.None);
+            Check(!dl.Requests.Contains(uD) && dl.Requests.Contains(uF1), "미완료 표식 → 전체 팩");
+
+            // 4) 변경분 sha 불일치 → 전체 팩으로 넘어간다 (사유 남김)
+            ReleaseManifest badSha = ReleaseManifest.Parse(manifest(ShaB));
+            dl.Requests.Clear();
+            string c4 = v16Cache();
+            string w4 = NewDir("dwork4");
+            svc.InstallAudioPack(badSha, c4, w4, null, CancellationToken.None);
+            Check(dl.Requests.IndexOf(uD) == 0 && dl.Requests.Contains(uF1) && dl.Requests.Contains(uF2),
+                  "변경분 검증 실패 → 전체 팩 (" + string.Join(", ", dl.Requests) + ")");
+            Check(!svc.LastAudioInstallWasDelta && svc.LastAudioDeltaFailure != null
+                  && AudioPack.Installed(c4) == "kokoro-v017" && Text(Path.Combine(c4, "c1.wav")) == "C1",
+                  "넘어간 전체 설치 완료 · 사유 기록");
+            Check(!File.Exists(Path.Combine(w4, "k17_from_k16.zip")), "검증 실패한 변경분 zip 지움");
+
+            // 5) 변경분이 서버에 없음(404) → 전체 팩
+            var dl5 = new FakeDownloader();
+            dl5.Files[uF1] = f1;
+            dl5.Files[uF2] = f2;
+            var svc5 = new UpdateService(dl5, Base);
+            string c5 = v16Cache();
+            svc5.InstallAudioPack(m, c5, NewDir("dwork5"), null, CancellationToken.None);
+            Check(dl5.Requests.Contains(uD) && dl5.Requests.Contains(uF1) && AudioPack.Installed(c5) == "kokoro-v017",
+                  "변경분 404 → 전체 팩");
+
+            // 6) 변경분 zip이 규약 위반(zip-slip) → 밖에 쓰지 않고 전체 팩으로
+            byte[] slip = ZipBytes(("c1.wav", B("C1")), ("../escape.wav", B("x")));
+            var dl6 = new FakeDownloader();
+            dl6.Files[uF1] = f1;
+            dl6.Files[uF2] = f2;
+            dl6.Files[uD] = slip;
+            string c6 = v16Cache();
+            var svc6 = new UpdateService(dl6, Base);
+            svc6.InstallAudioPack(ReleaseManifest.Parse(manifest(Sha256Util.OfBytes(slip)).Replace(
+                "audio_delta_size=" + dz.Length, "audio_delta_size=" + slip.Length)), c6, NewDir("dwork6"), null,
+                CancellationToken.None);
+            Check(!File.Exists(Path.Combine(Path.GetDirectoryName(c6), "escape.wav")) && !svc6.LastAudioInstallWasDelta
+                  && AudioPack.Installed(c6) == "kokoro-v017", "변경분 zip-slip → 밖에 안 쓰고 전체 팩");
+
+            // 7) 취소는 전체 팩으로 넘어가지 않고 그대로 취소
+            var dl7 = new FakeDownloader();
+            dl7.Files[uD] = dz;
+            dl7.Files[uF1] = f1;
+            dl7.Files[uF2] = f2;
+            var cts = new CancellationTokenSource();
+            cts.Cancel();
+            string c7 = v16Cache();
+            Throws(UpdateErrorKind.Cancelled, () => new UpdateService(dl7, Base).InstallAudioPack(m, c7,
+                NewDir("dwork7"), null, cts.Token), "변경분 받기 전 취소");
+            Check(!dl7.Requests.Contains(uF1) && AudioPack.Installed(c7) == "kokoro-v016", "취소: 전체 팩 안 받음 · 표식 그대로");
         }
 
         // -- 확인 주기 ---------------------------------------------------------
