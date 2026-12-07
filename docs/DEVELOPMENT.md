@@ -10,6 +10,7 @@
 | 문서 | 내용 |
 |---|---|
 | [simhub/README.md](../simhub/README.md) | SimHub 플러그인(C#): 빌드, 컴파일 검증, 소스 업데이트(`update.bat`), **릴리스 만들기(메인테이너)**, 설정 화면, 포팅 현황·리플레이 회귀, 음성 팩 배포 파일 규약, 오버레이 프로퍼티, 생성물 재생성 |
+| [NIGHTSHIFT.md](NIGHTSHIFT.md) | Nightshift 통합 플러그인으로 키우는 구조와 순서 (무전 + 대시보드 데이터 + 대시 설치·업데이트) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 파이썬 앱의 계층 구조 |
 | [DATA_SOURCES.md](DATA_SOURCES.md) | 공유 메모리 / REST 데이터 소스 |
 | 이 문서 | 파이썬 앱 설치·실행·리플레이·패키징, 음성 팩 렌더, 저장소 구조, 릴리스 요약, 버전별 변경 메모, 마일스톤, 공유 메모리 특성 |

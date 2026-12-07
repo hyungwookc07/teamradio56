@@ -1,0 +1,126 @@
+# Nightshift 통합 플러그인 — 구조
+
+teamradio56 플러그인을 Nightshift 대시보드 시리즈의 SimHub 플러그인으로 키운다. 무전은 Nightshift 의
+일부가 되고, 대시보드가 쓰는 계산 값과 대시 설치·업데이트가 더해진다. 이 문서는 구조와 순서를 정한다.
+**아직 코드는 바뀌지 않았다.**
+
+## 정한 것
+
+- **플러그인 하나, 저장소 하나.** 무전·데이터·대시 관리는 같은 릴리스로 나간다. 사용자는 하나만 설치한다.
+- **대시보드 파일(콘텐츠)은 이 저장소에 두지 않는다.** 사이트가 내는 목록(`catalog.json`)으로만 이어진다.
+  대시를 고쳐도 플러그인을 다시 낼 필요가 없고, 플러그인을 고쳐도 사이트는 그대로다.
+- **SimHub 쪽만 맡는다.** MOZA(Pit House) 휠 화면은 다루지 않는다.
+- **대시는 플러그인 없이도 돈다.** 플러그인이 내는 값이 없으면 그 칸만 `-` 가 된다.
+
+## 구조
+
+```
+simhub/src/
+  TeamRadio56.Core            SimHub 무관 (net48 + net8). DLL 이름은 유지 — 아래 "이름"
+    Telemetry/                공유 메모리 → Snapshot. 모든 모듈이 같이 쓴다 (지금 그대로)
+    Logic/                    Radio 모듈 = 지금의 무전 엔진. 폴더 이름은 4단계에서 Radio/ 로
+    Data/                     새로: 대시보드용 계산 값
+    Dashboards/               새로: 사이트 목록 → DashTemplates 설치·업데이트
+    Update/                   플러그인 자체 업데이트 + 음성 팩 (지금 그대로)
+    Config/ Diagnostics/      설정 파일, 로그 (지금 그대로)
+  TeamRadio56.SimHub
+    Nightshift.cs             플러그인 클래스 (지금 TeamRadio56Plugin.cs)
+    설정 화면                  탭: 상태 · 대시보드 · 데이터 · 팀라디오 · 업데이트
+```
+
+규칙:
+
+- **모듈끼리 서로 참조하지 않는다.** 같이 쓰는 것은 Telemetry, Update, Config, Diagnostics 뿐이다.
+  그래야 나중에 하나를 떼어 내도 어렵지 않다.
+- **Core 는 지금처럼 SimHub 을 참조하지 않는다.** 새 모듈도 net8 에서 리플레이로 테스트한다.
+  SimHub 에서 값을 받아야 하는 부분(GameData 읽기)은 플러그인 쪽에서 평범한 값으로 바꿔 Core 에 넘긴다.
+- **모듈마다 켜고 끈다.** 무전이 꺼져 있으면 엔진과 음성 워커를 띄우지 않는다.
+- 설정 화면은 지금처럼 XAML 없이 코드로 조립하고, 문자열은 `Loc.cs` 의 ko/en 표에 둔다
+  (`verify/build-check.sh` 의 키 검사가 그대로 적용된다).
+
+## 모듈
+
+### Radio
+
+지금 무전 엔진 그대로. 바뀌는 것은 설정 화면이 "팀라디오" 탭 하나로 들어가는 것과 오버레이 속성의 앞머리뿐이다.
+
+### Data
+
+대시가 지금 JS 바인딩으로 계산하는 값을 플러그인이 한 번 계산해(5 Hz) 속성으로 낸다. 바인딩이 짧아지고,
+대시마다 같은 식을 되풀이하지 않는다. 바인딩은 매 프레임 도는 일이라 그 수가 곧 대시의 무게다.
+
+입력은 세 가지다.
+
+- SimHub 정규화 값(GameData) — 모든 게임
+- SimHub 의 LMU 원시 값(GameRawData) — 가상 에너지처럼 지금 리더(Telemetry/)가 읽지 않는 것
+- 자체 Snapshot — LMU·rF2·iRacing 공유 메모리에서 이미 읽는 값
+
+첫 후보는 Nightshift iPad 가 JS 로 계산하는 것들이다 (이름은 안):
+
+| 속성 | 뜻 | 지금 대시가 하는 일 |
+|---|---|---|
+| `Energy.Pct` | 가상 에너지 % | 원시 값이 분수인지 퍼센트인지 판별 |
+| `Energy.PerLap` `Energy.LapsLeft` | 결승선마다 잰 랩당 에너지, 남은 랩 | 줄을 지날 때의 값을 `root[]` 에 저장해 계산 |
+| `Fuel.Pct` `Fuel.LapsLeft` | MaxFuel 기준 %, 믿을 만할 때만 남은 랩 | LMU 가 주행 중에도 보내는 0 값 거르기 |
+| `Race.LapsLeft` `Race.TotalLaps` | 랩제는 남은 랩, 시간제는 추정 | 남은 시간과 랩타임으로 추정 |
+| `Finish.Margin` `Finish.StopsDue` | 완주 때 남는(모자란) 랩, 남은 피트 횟수 | 위 값들을 합쳐 계산 |
+| `PitLimiter` | SimHub 값과 LMU 원시 값을 합친 것 | 두 값을 OR |
+| `EngineOn` | 시동 | 여러 표기(0, false, "False" …) 비교 |
+
+- 값을 모르면 null 을 낸다. 추측해서 채우지 않는다.
+- 랩당 에너지는 한 바퀴를 온전히 본 랩만 센다. 중간에 본 랩, 충전이 낀 랩은 빼고, 세션이 바뀌면(랩이
+  줄어들면) 잊는다. 지금 대시의 규칙 그대로다.
+- `data/replays` 로 net8 테스트를 만든다.
+
+### Dashboards
+
+- 사이트가 빌드할 때 `https://simracing-utils.pages.dev/dashboards/catalog.json` 을 만든다. 대시마다 slug,
+  이름, 시리즈, 해상도, 파일 주소, sha256, 크기가 들어간다. SimHub 형식만 싣는다.
+- 플러그인은 목록을 받아 설치·업데이트·삭제를 한다. 설치는 받기 → sha256 확인 → `SafeZip` 으로
+  `DashTemplates` 에 풀기 순서다. 받기와 해시 확인은 `Update/` 의 것을 쓴다.
+- **버전 번호 대신 해시를 쓴다.** 파일이 바뀌면 해시가 바뀌고, 그게 업데이트다.
+- **플러그인이 설치한 대시만 건드린다.** 설치 기록(해시)을 남기고, 사용자가 고친 대시(기록과 해시가
+  다름)는 덮어쓰기 전에 묻는다.
+- 화면 크기는 해상도별 판을 따로 두고 설치할 때 고른다. 대시 하나가 모든 화면에 맞추지 않는다.
+
+PC 에서 확인할 것:
+
+- `DashTemplates` 경로와 폴더 이름 규칙 (`.simhubdash` 는 `<이름>/<이름>.djson` 폴더를 zip 한 것)
+- 파일로 넣은 대시가 더블클릭 임포트와 같게 보이는지 (`.djson.metadata`, 썸네일, 글꼴 `_SHFonts/`)
+- 파일을 바꾼 뒤 SimHub 재시작 없이 새 버전이 뜨는지. 재시작이 필요하면 설치 뒤 그렇게 안내한다
+
+### Update
+
+그대로. 매니페스트에서 DLL 목록을 읽게 바꾸는 일은 DLL 을 늘리거나 이름을 바꿀 일이 생길 때 한다.
+
+## 이름
+
+- **화면에 보이는 이름은 Nightshift.** 왼쪽 메뉴, 설정 화면, `PluginName`, 설명.
+- **플러그인 클래스 이름을 `Nightshift` 로 바꾼다 (제안, 확정 전).** SimHub 속성의 앞머리가 클래스 이름이라
+  (지금 `TeamRadio56Plugin.LastRadio`) 속성이 `Nightshift.…` 로 보이게 된다.
+  - 무전 속성은 `Nightshift.Radio.LastRadio` 처럼 묶는다. 이름 안의 점이 SimHub 에서 그대로 되는지는 PC 에서 확인하고,
+    안 되면 `Nightshift.RadioLastRadio` 로 한다.
+  - 대가: `TeamRadio56Plugin.*` 를 쓰던 오버레이는 한 번 깨진다. SimHub 은 새 플러그인으로 보고 처음에 켤지
+    다시 묻는다. 릴리스 노트와 설정 화면에 적는다.
+- **DLL 파일 이름은 바꾸지 않는다.** 이미 깔린 버전의 업데이터(`PluginSwap.DllNames`)는
+  `TeamRadio56.Core.dll` 과 `TeamRadio56.SimHub.dll` 두 이름만 꺼내 갈아 끼운다. 이름을 바꾼 릴리스는
+  기존 사용자에게 자동으로 가지 않는다. 바꾸려면 먼저 매니페스트에서 DLL 목록을 읽는 업데이터를 한 번 낸다.
+- **설정 파일, 로그, 뮤텍스, 음성 팩 표식도 그대로 둔다** (`teamradio56.settings.txt`, `teamradio56.log`,
+  `Local\teamradio56-plugin`, `teamradio56_audio_pack.txt`). 바꿔서 얻는 것이 없고 기존 설정이 끊긴다.
+- **저장소 이름**(nightshift 로 바꿀지)은 미정. GitHub 은 옛 주소를 새 주소로 넘겨 주므로
+  `UpdateService.DefaultReleasesUrl` 은 그대로 동작한다. 다만 옛 이름으로 새 저장소를 만들면 그 넘김이 끊긴다.
+
+## 순서
+
+1. **이름과 틀.** `Nightshift` 클래스와 메뉴, 설정 탭 틀, 모듈 스위치. 무전 동작은 그대로.
+2. **Data 모듈.** 위 첫 후보와 리플레이 테스트. 그다음 Nightshift iPad 를 이 속성으로 옮겨 바인딩을 줄인다.
+3. **Dashboards 모듈.** 사이트의 `catalog.json` 과 대시 탭. SimHub 용 Nightshift 휠 대시가 생기면 같이.
+4. **저장소 정리.** 파이썬 레퍼런스 앱과 음성 팩 도구를 `radio/` 아래로, `Logic/` 을 `Radio/` 로,
+   README 첫 화면을 Nightshift 로. 경로를 쓰는 CI·도구(`verify/`, `tools/gen_*`, 워크플로)를 같이 고친다.
+5. (필요할 때) 매니페스트의 DLL 목록을 읽는 업데이터.
+
+## 정할 것
+
+- 클래스 이름 변경으로 오버레이 속성 앞머리를 `Nightshift` 로 바꿀지 (제안: 바꾼다. 플러그인이 어릴 때가 싸다)
+- 저장소 이름을 바꿀지, 바꾼다면 언제
+- Data 속성 이름 (위 표는 안)
