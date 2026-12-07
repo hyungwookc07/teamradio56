@@ -57,7 +57,7 @@ bad = []
 if set(k) != set(e):
     bad.append("ko/en 키가 다름: " + ", ".join(sorted(set(k) ^ set(e))))
 ui = read("src/TeamRadio56.SimHub/SettingsControl.cs")
-code = ui + read("src/TeamRadio56.SimHub/TeamRadio56Plugin.cs")
+code = ui + read("src/TeamRadio56.SimHub/Nightshift.cs")
 used = set(re.findall(r'\bL\("([^"]+)"\)', code))
 # 데이터 원천 줄의 키는 Core가 고른다 (TelemetrySource.StatusLineKeys → SettingsControl이 L(key))
 used |= set(re.findall(r'"(src_[a-z0-9_]+)"', read("src/TeamRadio56.Core/Telemetry/TelemetrySource.cs")))
@@ -246,20 +246,20 @@ if not re.search(r"Background\s*=\s*HitArea", flat) or not re.search(r"HitArea\s
 
 # [엔진 재시작] 옆 "설정이 바뀌었습니다" — 엔진이 시작할 때만 읽는 설정(InitBuiltin, 음성 팩 폴더는
 # ResolveCacheDir)은 전부 EngineInputs 지문에 있어야 바꿨을 때 안내가 뜬다. 매 틱 읽는 VoiceEnabled만 뺀다.
-pflat = flatten(read("src/TeamRadio56.SimHub/TeamRadio56Plugin.cs"))
+pflat = flatten(read("src/TeamRadio56.SimHub/Nightshift.cs"))
 init_b = body(r"void\s+InitBuiltin", pflat)
 cache_b = body(r"string\s+ResolveCacheDir", pflat)
 fp_b = body(r"string\s+EngineInputs", pflat)
 if init_b is None or cache_b is None or fp_b is None:
-    bad.append("TeamRadio56Plugin.cs: InitBuiltin / ResolveCacheDir / EngineInputs를 못 찾음")
+    bad.append("Nightshift.cs: InitBuiltin / ResolveCacheDir / EngineInputs를 못 찾음")
 else:
     reads = set(re.findall(r"\bSettings\.(\w+)", init_b)) | set(re.findall(r"\b[Ss]ettings\.(\w+)", cache_b))
     lost = sorted(reads - {"VoiceEnabled"} - set(re.findall(r"\bs\.(\w+)", fp_b)))
     if lost:
-        bad.append("TeamRadio56Plugin.EngineInputs(): 엔진이 시작할 때 읽는 설정이 빠짐 — " + ", ".join(lost)
+        bad.append("Nightshift.EngineInputs(): 엔진이 시작할 때 읽는 설정이 빠짐 — " + ", ".join(lost)
                    + " (바꿔도 [엔진 재시작] 안내가 안 뜬다)")
     if not re.search(r"_engineInputs\s*=\s*EngineInputs\(\s*Settings\s*\)", init_b):
-        bad.append("TeamRadio56Plugin.InitBuiltin(): 읽은 설정의 지문(_engineInputs)을 남기지 않음")
+        bad.append("Nightshift.InitBuiltin(): 읽은 설정의 지문(_engineInputs)을 남기지 않음")
 if "EngineSettingsPending" not in flat or 'L("engine_apply_note")' not in ui:
     bad.append("SettingsControl.cs: [엔진 재시작] 옆 '설정이 바뀌었습니다' 안내(EngineSettingsPending)가 없음")
 if bad:

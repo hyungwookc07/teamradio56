@@ -26,7 +26,7 @@ from typing import Callable
 
 log = logging.getLogger("procguard")
 
-# C# TeamRadio56Plugin.PluginMutexName과 반드시 같아야 한다
+# C# Nightshift.PluginMutexName과 반드시 같아야 한다
 PLUGIN_MUTEX = "Local\\teamradio56-plugin"
 
 # 플러그인이 자식 엔진에 부모 PID를 넘기는 환경변수 — 명령줄 인자로 주면

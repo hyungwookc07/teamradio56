@@ -89,11 +89,13 @@ namespace TeamRadio56.Replay
                     check(s.StatusEveryLaps == 0, "잘못된 값은 기본값 (StatusEveryLaps)");
                     check(!s.RequireRealtime, "RequireRealtime 유지");
                     check(s.CheckUpdates, "없는 키는 기본값 (CheckUpdates)");
+                    check(s.RadioEnabled, "예전 설정 파일은 팀라디오 켬 (RadioEnabled 기본값)");
                     foreach (string key in RemovedKeys)
                         check(typeof(PluginSettings).GetProperty(key) == null,
                               "PluginSettings에 " + key + " 없음 (무시되는 키)");
 
                     string saved = Path.Combine(dir, "saved.txt");
+                    s.RadioEnabled = false;
                     SettingsStore.Save(s, saved);
                     string text = File.Exists(saved) ? File.ReadAllText(saved, Encoding.UTF8) : "";
                     check(text.Contains("UiLanguage = en") && text.Contains("ChatterPreset = quiet"),
@@ -105,6 +107,7 @@ namespace TeamRadio56.Replay
                     PluginSettings again = SettingsStore.Load(saved);
                     check(again.UiLanguage == "en" && !again.VoiceEnabled
                           && Math.Abs(again.AlongsideMeters - 5.2) < 1e-9, "다시 읽어도 같은 값");
+                    check(!again.RadioEnabled, "팀라디오 끔이 저장·복원된다 (RadioEnabled)");
                 }
 
                 PluginSettings none = SettingsStore.Load(Path.Combine(dir, "missing.txt"));

@@ -14,7 +14,7 @@ namespace TeamRadio56.Replay
     /// <summary>
     /// --release-check: 릴리스 도구(release.ps1)가 만드는 것을 Core 업데이터 기준으로 검증.
     ///
-    ///   --release-check voice_lines/audio_pack.txt [--plugin-source TeamRadio56Plugin.cs]
+    ///   --release-check voice_lines/audio_pack.txt [--plugin-source Nightshift.cs]
     ///                   [--manifest dist/release/x.y.z/teamradio56-release.txt] [--audio-dir 팩zip폴더]
     ///
     /// 기술자만 주면 release.ps1과 같은 모양의 매니페스트를 만들어 ReleaseManifest.Parse로 읽는다.

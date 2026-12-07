@@ -10,7 +10,7 @@
 # 평소 릴리스는 GitHub Actions(release 워크플로)가 v* 태그 push로 만든다 — 이 스크립트를
 # -Ci 모드로 부른다 (빌드·zip·매니페스트·메타만, 게시는 워크플로가). 이 파일은 그 대체 경로.
 #
-# 하는 일: 버전 읽기(TeamRadio56Plugin.cs) → 실제 SimHub으로 Release 빌드 → 두 DLL zip
+# 하는 일: 버전 읽기(Nightshift.cs) → 실제 SimHub으로 Release 빌드 → 두 DLL zip
 #          → sha256 → 매니페스트(teamradio56-release.txt) → dist\release\<버전>\
 #          → gh가 있고 로그인돼 있으면 릴리스 생성, 없으면 새 릴리스 페이지와 폴더를 열고 올릴 파일 안내.
 #
@@ -137,11 +137,11 @@ if ($MetaDir -ne "") { $MetaDir = $ExecutionContext.SessionState.Path.GetUnresol
 Set-Location $PSScriptRoot
 
 # ── 1. 버전 ──────────────────────────────────────────────────────────────
-$pluginSource = Join-Path $PSScriptRoot "simhub\src\TeamRadio56.SimHub\TeamRadio56Plugin.cs"
+$pluginSource = Join-Path $PSScriptRoot "simhub\src\TeamRadio56.SimHub\Nightshift.cs"
 if (-not (Test-Path -LiteralPath $pluginSource)) { Fail "플러그인 소스가 없습니다: $pluginSource" }
 $src = Get-Content -LiteralPath $pluginSource -Raw -Encoding UTF8
 $m = [regex]::Match($src, 'public\s+const\s+string\s+Version\s*=\s*"([^"]+)"')
-if (-not $m.Success) { Fail "TeamRadio56Plugin.cs에서 Version 상수를 찾지 못했습니다" }
+if (-not $m.Success) { Fail "Nightshift.cs에서 Version 상수를 찾지 못했습니다" }
 $FullVersion = $m.Groups[1].Value
 $vm = [regex]::Match($FullVersion, '^(\d+)\.(\d+)\.(\d+)')
 if (-not $vm.Success) { Fail "Version이 x.y.z로 시작하지 않습니다: $FullVersion" }
@@ -150,7 +150,7 @@ $Tag = "v$Version"
 $PluginZipName = "teamradio56-plugin-$Version.zip"
 Write-Host "teamradio56 $FullVersion  →  태그 $Tag" -ForegroundColor Green
 if ($ExpectTag -ne "" -and $ExpectTag -ne $Tag) {
-    Fail "태그 $ExpectTag 와 플러그인 버전 태그 $Tag 가 다릅니다 (TeamRadio56Plugin.Version = $FullVersion)"
+    Fail "태그 $ExpectTag 와 플러그인 버전 태그 $Tag 가 다릅니다 (Nightshift.Version = $FullVersion)"
 }
 
 # ── 2. 음성 팩 기술자 ────────────────────────────────────────────────────
@@ -228,7 +228,7 @@ if (-not $TestMode) {
         if ($lm.Success) {
             $latest = $lm.Groups[1].Value
             if ([version]$Version -le [version]$latest) {
-                $msg = "이번 버전 $Version 이(가) 게시된 최신 $latest 보다 높지 않습니다 — 사용자에게 업데이트가 안 뜹니다. TeamRadio56Plugin.Version을 올리세요"
+                $msg = "이번 버전 $Version 이(가) 게시된 최신 $latest 보다 높지 않습니다 — 사용자에게 업데이트가 안 뜹니다. Nightshift.Version을 올리세요"
                 if ($DryRun) { Warn "$msg (-DryRun이라 계속)" } else { Fail $msg }
             }
             Write-Host "게시된 최신 버전: $latest → 이번 $Version"

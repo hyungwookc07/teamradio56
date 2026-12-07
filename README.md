@@ -111,10 +111,15 @@ as well.
 2. Close SimHub. Copy **both** DLLs into the SimHub install folder itself,
    not a subfolder. The default is `C:\Program Files (x86)\SimHub\`.
 3. Start SimHub. When it asks whether to enable the new plugin, tick
-   **teamradio56**. (If it doesn't ask, enable it under SimHub
+   **Nightshift**. (If it doesn't ask, enable it under SimHub
    **Settings → Plugins**.)
-4. **teamradio56** now appears in SimHub's left menu. Click it to open its
-   settings screen.
+4. **Nightshift** now appears in SimHub's left menu. Click it to open its
+   settings screen; the radio is on the **Team radio** tab.
+
+The radio now lives in **Nightshift**, the SimHub plugin of the Nightshift
+dashboard series. Earlier versions showed it as **teamradio56**; after updating,
+SimHub sees a new plugin and asks once more whether to enable it. The files keep
+their names, and your settings carry over.
 
 ### Optional: rF2 Shared Memory Map Plugin
 
@@ -193,19 +198,20 @@ only.
    language dropdown at the top (it shows **한국어**) and pick **English**.
 2. **Install the voice pack.** Until you do, a red banner at the top says
    there is no voice pack, and every call appears as a subtitle only, with no
-   sound. Scroll down to **Updates** and press **[Update voice pack]**, then
+   sound. Open the **Updates** tab and press **[Update voice pack]**, then
    confirm. If the button is greyed out, press **[Check for updates]** first.
    The download is under 200 MB. You can watch the progress or **[Cancel]**.
    When it finishes, the radio switches over by itself, with no restart
    needed.
-3. **Check the sound.** Press **[Test speak]** in the **Status** section. You
+3. **Check the sound.** Press **[Test speak]** under **Radio status** on the
+   **Team radio** tab. You
    should hear *"Box box, box box."* in your default Windows audio device.
-4. **Drive.** Once you are in a session in LMU, the lamp in **Status** turns
+4. **Drive.** Once you are in a session in LMU, the lamp on the **Status** tab turns
    to **● LMU connected** (instead of **○ waiting for game**). The line under
    it says where the data comes from: **Data: LMU built-in shared memory**
    (no DLL needed) or **Data: rF2 Shared Memory Map Plugin (DLL)**. Live
-   position, lap and fuel appear below that, together with the most recent
-   radio calls (up to eight).
+   position, lap and fuel, together with the most recent radio calls (up to
+   eight), appear under **Radio status** on the **Team radio** tab.
 
 The volume follows Windows. If the radio is too loud or quiet, adjust
 SimHub in the Windows volume mixer.
@@ -214,11 +220,11 @@ SimHub in the Windows volume mixer.
 
 ## Updating
 
-You can update teamradio56 from inside SimHub. No need to download anything
+You can update the Nightshift plugin from inside SimHub. No need to download anything
 by hand. (New versions are published on the
 [Releases page](https://github.com/hyungwookc07/teamradio56/releases).)
 
-- Open the teamradio56 settings, go to **Updates** and press
+- Open the Nightshift settings, go to the **Updates** tab and press
   **[Check for updates]**. You see your version and the latest one, your
   voice pack and the latest one, and what's new.
 - **[Update plugin]** installs the new version. **Restart SimHub** afterwards
@@ -239,15 +245,19 @@ two DLLs by hand.
 
 ## Settings
 
+The settings screen has three tabs: **Status** (connection and files),
+**Team radio** (an on/off switch, then every radio setting) and **Updates**.
 Changes are saved as you make them. Press **[Restart engine]** in the
-**Engine** section to apply them to the radio; a note next to the button
+**Engine** section of the Team radio tab to apply them to the radio; a note next to the button
 shows while there are changes to apply (Voice output applies right away).
 Hover over a setting, or a section title marked **ⓘ**, to see a short
 explanation.
 
 | Section | Setting | Default | What it does |
 |---|---|---|---|
-| **Status** | [Test speak], [Open log], [Open settings file] | | Sound check, the log file, the settings file. |
+| **Status** tab: **Connection** | [Open log], [Open settings file] | | Which shared memory it reads; the log file, the settings file. |
+| **Team radio** tab | Team radio on | on | Off = no radio engine and no sound. Overlay properties such as the spotter and positions still update. |
+| **Radio status** | [Test speak] | | Sound check; the last calls. |
 | **Engine** | Voice pack folder | empty | Leave empty to find the voice pack automatically. |
 | | [Restart engine] | | Applies changed settings. |
 | **Voice** | Voice output | on | Off = subtitles and recent radio only, no sound. |
@@ -261,16 +271,18 @@ explanation.
 | | Status report | 0 (off) | Position, gaps, fuel and tyres every N laps. |
 | **Behaviour** | Speak only while driving | on | Silent in the monitor and menus. |
 | | Record sessions | off | Saves your driving data to `teamradio56_recordings` in the SimHub folder. Send it when a call seems wrong; it can be replayed and fixed. |
-| **Updates** | [Check for updates], [Update plugin], [Update voice pack], [Cancel], [Releases page] | | See [Updating](#updating). |
+| **Updates** tab: **Plugin and voice pack** | [Check for updates], [Update plugin], [Update voice pack], [Cancel], [Releases page] | | See [Updating](#updating). |
 | | Check on startup | on | Checks for a new version at most once a day. |
 
 ### On-screen subtitles and spotter bars (optional)
 
-For SimHub Dash Studio overlays, the plugin provides properties (all under `TeamRadio56Plugin.`) such as
-`TeamRadio56Plugin.LastRadio` (the last call as text),
-`LastRadioAgeSec` (seconds since it was said), `SpotterLeft` /
-`SpotterRight`, `GapAheadSec` / `GapBehindSec`, `ClassPosition` and
-`HasDamage`. No ready-made dashboard is included; you build your own. The
+For SimHub Dash Studio overlays, the plugin provides properties (all under `Nightshift.`) such as
+`Nightshift.Radio.LastCall` (the last call as text),
+`Radio.LastCallAgeSec` (seconds since it was said), `Spotter.Left` /
+`Spotter.Right`, `Race.GapAheadSec` / `Race.GapBehindSec`, `Race.ClassPosition` and
+`Radio.HasDamage`. Before the Nightshift rename they were under `TeamRadio56Plugin.`
+with other names; an overlay built on those needs the new ones. No ready-made
+dashboard is included; you build your own. The
 full list is in the overlay section of [simhub/README.md](simhub/README.md#오버레이-simhub-프로퍼티)
 (in Korean).
 
@@ -280,7 +292,7 @@ full list is in the overlay section of [simhub/README.md](simhub/README.md#오�
 
 **No sound at all, and a red banner at the top.**
 No voice pack is installed, or its download was interrupted. Press
-**[Update voice pack]** in **Updates** (press **[Check for updates]** first if
+**[Update voice pack]** on the **Updates** tab (press **[Check for updates]** first if
 it is greyed out).
 
 **Some calls show "(not spoken)" in Recent radio.**
@@ -295,8 +307,9 @@ silent", open the log (**[Open log]**) and include it when you report. If it
 says "no voice pack — silent", press **[Update voice pack]**.
 
 **[Test speak] works, but the radio is silent on track.**
-Check that **Voice output** (under **Voice**) is ticked. [Test speak] plays
-even when it is off.
+Check that **Team radio on** at the top of the **Team radio** tab and
+**Voice output** (under **Voice**) are both ticked. [Test speak] plays even
+when they are off.
 
 **The lamp stays on "○ waiting for game".**
 LMU isn't sharing its data yet. Check that **Settings → Gameplay → Enable
@@ -353,7 +366,7 @@ and rename the left-hand file to that name. Or simply copy the two DLLs from
 an older release.
 
 **Why is some text in Korean?**
-The developer is Korean. The log file and the live status line in **Status**
+The developer is Korean. The log file and the live status line under **Radio status**
 are still written in Korean, even with the English settings screen.
 
 **Reporting a problem.** Press **[Open log]** and attach `teamradio56.log`

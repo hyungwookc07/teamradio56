@@ -20,6 +20,7 @@ namespace TeamRadio56.SimHub
     /// 문자열은 전부 Loc(ko/en)을 거친다 — 화면 언어를 바꾸면 즉시 재조립.
     /// 항목 설명은 늘 보이는 회색 글씨 대신 마우스를 올렸을 때 툴팁으로 (ⓘ 표시가 있는 곳).
     /// 상태·경고·눌러야 할 안내는 그대로 보인다.
+    /// 모듈마다 탭 하나 (상태 · 팀라디오 · 업데이트). 대시보드·데이터 탭은 그 모듈이 생길 때 붙인다.
     /// </summary>
     public class SettingsControl : UserControl
     {
@@ -39,7 +40,7 @@ namespace TeamRadio56.SimHub
         private const int TipDelayMs = 400;
         private const double TipMaxWidth = 420;
 
-        private readonly TeamRadio56Plugin _plugin;
+        private readonly Nightshift _plugin;
         // 화면을 다시 그릴 때마다 새로 만든다 — WPF는 이미 다른 패널에 붙은
         // 요소를 새 패널에 붙이면 예외를 던져, 재조립(언어 전환)이 실패한다
         private TextBlock _connection = new TextBlock();
@@ -66,8 +67,10 @@ namespace TeamRadio56.SimHub
         private Button _btnUpdAudio;
         private Button _btnUpdCancel;
         private int _updRefreshQueued;
+        // 보던 탭 — 언어를 바꿔 화면을 다시 그려도 그 탭에 남게
+        private int _tab;
 
-        public SettingsControl(TeamRadio56Plugin plugin)
+        public SettingsControl(Nightshift plugin)
         {
             _plugin = plugin;
             Loc.Lang = (S != null ? S.UiLanguage : null) ?? "ko";
@@ -140,7 +143,11 @@ namespace TeamRadio56.SimHub
 
         private void Build()
         {
-            var root = new StackPanel { Margin = new Thickness(14, 10, 14, 20) };
+            // 위: 제목·언어·버전·업데이트 배너 (어느 탭에서나 보인다). 아래: 모듈별 탭
+            var root = new DockPanel { Margin = new Thickness(14, 10, 14, 0) };
+            var top = new StackPanel();
+            DockPanel.SetDock(top, Dock.Top);
+            root.Children.Add(top);
 
             var header = new StackPanel { Orientation = Orientation.Horizontal };
             // 제목 + ⓘ — 무엇을 하는 플러그인인지는 호버로, 늘 보이는 줄은 버전만.
@@ -152,7 +159,7 @@ namespace TeamRadio56.SimHub
             };
             var titleText = new TextBlock
             {
-                Text = "teamradio56",
+                Text = "Nightshift",
                 FontSize = 20,
                 FontWeight = FontWeights.Bold,
                 Foreground = Accent,
@@ -173,11 +180,11 @@ namespace TeamRadio56.SimHub
             ((FrameworkElement)langCombo).Width = 100;
             ((FrameworkElement)langCombo).Margin = new Thickness(16, 4, 0, 0);
             header.Children.Add(langCombo);
-            root.Children.Add(header);
+            top.Children.Add(header);
 
-            root.Children.Add(new TextBlock
+            top.Children.Add(new TextBlock
             {
-                Text = string.Format(L("version"), TeamRadio56Plugin.Version),
+                Text = string.Format(L("version"), Nightshift.Version),
                 Foreground = Dim,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 2, 0, 4),
@@ -190,34 +197,55 @@ namespace TeamRadio56.SimHub
                 Visibility = Visibility.Collapsed,
                 Margin = new Thickness(0, 2, 0, 2),
             };
-            root.Children.Add(_updBanner);
+            top.Children.Add(_updBanner);
 
-            BuildStatus(root);
-            BuildEngine(root);
-            BuildVoice(root);
-            BuildChatter(root);
-            BuildTraffic(root);
-            BuildReports(root);
-            BuildBehaviour(root);
-            BuildUpdate(root);
+            // 배경을 비워 SimHub 테마가 비치게 (기본 TabControl 배경은 밝은 판)
+            var tabs = new TabControl
+            {
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Margin = new Thickness(0, 6, 0, 0),
+            };
+            tabs.Items.Add(Tab(L("sec_status"), BuildStatusTab));
+            tabs.Items.Add(Tab(L("tab_radio"), BuildRadioTab));
+            tabs.Items.Add(Tab(L("tab_update"), BuildUpdate));
+            tabs.SelectedIndex = Math.Max(0, Math.Min(_tab, tabs.Items.Count - 1));
+            // 탭 안의 콤보도 SelectionChanged를 올려 보낸다 — 탭 자신의 것만 기억한다
+            tabs.SelectionChanged += (s, e) =>
+            {
+                if (ReferenceEquals(e.OriginalSource, tabs))
+                    _tab = tabs.SelectedIndex;
+            };
+            root.Children.Add(tabs);
             RefreshUpdate();
 
-            Content = new ScrollViewer
-            {
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Content = root,
-            };
+            Content = root;
             if (IsLoaded)
                 Refresh();   // 새 상태 표시가 다음 타이머 틱까지 비어 있지 않게
         }
 
-        private void BuildStatus(StackPanel root)
+        /// <summary>탭 하나 — 내용은 탭마다 따로 스크롤한다.</summary>
+        private static TabItem Tab(string title, Action<StackPanel> build)
         {
-            StackPanel box = Section(root, L("sec_status"));
+            var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 20) };
+            build(panel);
+            return new TabItem
+            {
+                Header = title,
+                Content = new ScrollViewer
+                {
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    Content = panel,
+                },
+            };
+        }
+
+        /// <summary>상태 탭 — 플러그인 전체의 연결 상태 (어떤 공유 메모리로 읽는지), 로그·설정 파일.</summary>
+        private void BuildStatusTab(StackPanel root)
+        {
+            StackPanel box = Section(root, L("sec_connection"));
 
             _connection = new TextBlock();
-            _status = new TextBlock();
-            _recent = new TextBlock();
             _connection.Foreground = Dim;
             _connection.FontWeight = FontWeights.Bold;
             box.Children.Add(_connection);
@@ -228,9 +256,44 @@ namespace TeamRadio56.SimHub
             _source.TextWrapping = TextWrapping.Wrap;
             box.Children.Add(_source);
 
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 8, 0, 0),
+            };
+            buttons.Children.Add(MakeButton(L("btn_open_log"), () => OpenFile(FileLog.Path)));
+            buttons.Children.Add(MakeButton(L("btn_open_settings"), () => OpenFile(SettingsStore.Path)));
+            box.Children.Add(buttons);
+        }
+
+        /// <summary>팀라디오 탭 — 모듈 스위치, 무전 상태, 무전 설정 전부.</summary>
+        private void BuildRadioTab(StackPanel root)
+        {
+            // 끄면 엔진·음성 워커를 내린다 — 보이스 워커 정지(최대 10초)를 기다리므로 UI 스레드 밖에서
+            StackPanel on = Row(root, L("row_radio_on"), MakeCheck(S.RadioEnabled, v =>
+            {
+                InBackground(() => _plugin.SetRadioEnabled(v));
+            }), L("hint_radio_on"));
+            on.Margin = new Thickness(0, 12, 0, 3);
+
+            BuildRadioStatus(root);
+            BuildEngine(root);
+            BuildVoice(root);
+            BuildChatter(root);
+            BuildTraffic(root);
+            BuildReports(root);
+            BuildBehaviour(root);
+        }
+
+        private void BuildRadioStatus(StackPanel root)
+        {
+            StackPanel box = Section(root, L("sec_radio_status"));
+
+            _status = new TextBlock();
+            _recent = new TextBlock();
+
             _status.Foreground = Fg;
             _status.TextWrapping = TextWrapping.Wrap;
-            _status.Margin = new Thickness(0, 2, 0, 0);
             box.Children.Add(_status);
 
             _recent.Foreground = Dim;
@@ -244,8 +307,6 @@ namespace TeamRadio56.SimHub
                 Margin = new Thickness(0, 8, 0, 0),
             };
             buttons.Children.Add(MakeButton(L("btn_test_speak"), () => _plugin.TestSpeak()));
-            buttons.Children.Add(MakeButton(L("btn_open_log"), () => OpenFile(FileLog.Path)));
-            buttons.Children.Add(MakeButton(L("btn_open_settings"), () => OpenFile(SettingsStore.Path)));
             box.Children.Add(buttons);
 
             _testSpeak = new TextBlock();
@@ -394,7 +455,7 @@ namespace TeamRadio56.SimHub
             Row(box, L("row_record"), MakeCheck(S.RecordSessions, v =>
             {
                 S.RecordSessions = v;
-            }), string.Format(L("hint_record"), TeamRadio56Plugin.RecordingDir()));
+            }), string.Format(L("hint_record"), Nightshift.RecordingDir()));
         }
 
 
@@ -460,7 +521,7 @@ namespace TeamRadio56.SimHub
             if (st == null || !st.CanInstallPlugin)
                 return;
             string text = string.Format(L("upd_confirm_plugin"),
-                TeamRadio56Plugin.Version, st.Check.Latest.Version);
+                Nightshift.Version, st.Check.Latest.Version);
             if (Confirm(text))
                 u.StartInstallPlugin();
             RefreshUpdate();
@@ -554,7 +615,8 @@ namespace TeamRadio56.SimHub
                         connected ? Ok : Off);
                 bool sourceWarn;
                 SetText(_source, SourceLine(out sourceWarn), sourceWarn ? Off : Dim);
-                SetText(_status, _plugin.StatusText ?? "", Fg);
+                // 팀라디오를 끄면 엔진 상태 대신 꺼져 있다고 (엔진이 없어 마지막 상태가 남아 있다)
+                SetText(_status, S != null && !S.RadioEnabled ? L("radio_off_status") : _plugin.StatusText ?? "", Fg);
 
                 bool voiceWarn;
                 string voiceLines = VoiceLines(out voiceWarn);
@@ -610,7 +672,7 @@ namespace TeamRadio56.SimHub
         private string VoiceLines(out bool warn)
         {
             warn = false;
-            TeamRadio56Plugin.VoiceInfo info = _plugin.CurrentVoiceInfo();
+            Nightshift.VoiceInfo info = _plugin.CurrentVoiceInfo();
             if (info == null)
                 return "";
             var sb = new System.Text.StringBuilder();
@@ -639,7 +701,7 @@ namespace TeamRadio56.SimHub
         /// <summary>음성 팩이 없어(또는 설치가 끊겨) 이번 세션이 무음인가 — 상단 배너용.</summary>
         private bool PackMissing()
         {
-            TeamRadio56Plugin.VoiceInfo info = _plugin.CurrentVoiceInfo();
+            Nightshift.VoiceInfo info = _plugin.CurrentVoiceInfo();
             return info != null && !info.PackUsable;
         }
 
@@ -692,7 +754,7 @@ namespace TeamRadio56.SimHub
             UpdateState st = u != null ? u.State : null;
             if (st == null)
             {
-                SetText(_updVersions, string.Format(L("upd_versions_unknown"), TeamRadio56Plugin.Version), Fg);
+                SetText(_updVersions, string.Format(L("upd_versions_unknown"), Nightshift.Version), Fg);
                 SetText(_updAudio, "", Dim);
                 SetText(_updStatus, L("upd_unavailable"), Off);
                 _btnUpdCheck.IsEnabled = _btnUpdPlugin.IsEnabled = _btnUpdAudio.IsEnabled = false;
@@ -704,7 +766,7 @@ namespace TeamRadio56.SimHub
             }
 
             UpdateCheck check = st.Check;
-            string cur = TeamRadio56Plugin.Version;
+            string cur = Nightshift.Version;
             string versions;
             if (check == null)
                 versions = string.Format(L("upd_versions_unknown"), cur);

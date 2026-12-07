@@ -38,7 +38,10 @@ using UpdateState = TeamRadio56.Core.Update.UpdateState;
 namespace TeamRadio56.SimHub
 {
     /// <summary>
-    /// teamradio56 SimHub 플러그인.
+    /// Nightshift SimHub 플러그인 — Nightshift 대시보드 시리즈의 플러그인. 지금은 팀라디오
+    /// (예전 teamradio56 플러그인) 모듈이 들어 있고, 대시보드용 데이터·대시 설치는 다음 단계
+    /// (docs/NIGHTSHIFT.md). 클래스 이름이 SimHub 속성의 앞머리라 속성은 "Nightshift.이름"으로 보인다.
+    /// DLL·설정 파일·로그·뮤텍스 이름은 예전 그대로 둔다 — 깔린 업데이터가 두 DLL 이름만 바꾼다.
     ///
     /// SimHub은 호스팅(자동 실행 / 설정 UI / 배포)을 맡고, 텔레메트리는
     /// 공유 메모리에서 직접 읽는다 — LMU 전용 필드(덴트 존/충격 크기/
@@ -53,10 +56,10 @@ namespace TeamRadio56.SimHub
     /// 음성 팩이 없으면 소리 없이 자막·최근 무전에만 — 다른 목소리로 대신 읽지 않는다.
     /// (파이썬 엔진·온라인 TTS·Windows 음성·한국어 무전은 파이썬 단독 앱에만 있다.)
     /// </summary>
-    [PluginDescription("LMU·iRacing 레이스 엔지니어 음성 무전 — 상황을 판단해 팀라디오로 불러준다")]
-    [PluginAuthor("teamradio56")]
-    [PluginName("teamradio56")]
-    public class TeamRadio56Plugin : IPlugin, IDataPlugin, IWPFSettingsV2
+    [PluginDescription("Nightshift 대시보드 시리즈의 SimHub 플러그인 — LMU·iRacing 레이스 엔지니어 무전(팀라디오)")]
+    [PluginAuthor("Nightshift")]
+    [PluginName("Nightshift")]
+    public class Nightshift : IPlugin, IDataPlugin, IWPFSettingsV2
     {
         public const string Version = "0.20.1-lite";
 
@@ -180,9 +183,47 @@ namespace TeamRadio56.SimHub
                 SaveSettings();
                 ShutdownBuiltin();
                 ClaimVoice(false);
-                InitBuiltin();
+                if (RadioOn)
+                    InitBuiltin();
                 // 재시작을 "새 연결"로 오인하지 않게
                 _wasConnected = _reader.Connected;
+            }
+        }
+
+        /// <summary>팀라디오 모듈이 켜져 있나 (설정 RadioEnabled).</summary>
+        private bool RadioOn
+        {
+            get { PluginSettings s = Settings; return s == null || s.RadioEnabled; }
+        }
+
+        /// <summary>
+        /// 팀라디오 모듈 켜기/끄기 — 설정 화면이 백그라운드 스레드에서 부른다 (엔진을 내릴 때
+        /// 보이스 워커 정지를 기다린다). 끄면 엔진·음성 워커·뮤텍스를 모두 내려 CPU도 소리도 쓰지 않는다.
+        /// 오버레이의 스포터·순위 속성은 엔진과 따로 공유 메모리에서 계산하므로 그대로 나온다.
+        /// </summary>
+        public void SetRadioEnabled(bool on)
+        {
+            lock (_restartGate)
+            {
+                PluginSettings settings = Settings;
+                if (_ending || settings == null)
+                    return;
+                settings.RadioEnabled = on;
+                SaveSettings();
+                if (on)
+                {
+                    if (_chief != null)
+                        return;
+                    InitBuiltin();
+                    _wasConnected = _reader.Connected;
+                    FileLog.Info("팀라디오 켜짐");
+                }
+                else
+                {
+                    ShutdownBuiltin();
+                    ClaimVoice(false);
+                    FileLog.Info("팀라디오 꺼짐 — 무전 엔진을 내렸습니다");
+                }
             }
         }
 
@@ -253,7 +294,7 @@ namespace TeamRadio56.SimHub
 
         // -- IWPFSettingsV2 --------------------------------------------------
 
-        public string LeftMenuTitle { get { return "teamradio56"; } }
+        public string LeftMenuTitle { get { return "Nightshift"; } }
 
         public ImageSource PictureIcon { get { return PluginIcon.Get(); } }
 
@@ -302,7 +343,12 @@ namespace TeamRadio56.SimHub
             AttachOverlayProperties();
 
             lock (_restartGate)
-                InitBuiltin();
+            {
+                if (RadioOn)
+                    InitBuiltin();
+                else
+                    FileLog.Info("팀라디오 꺼짐 — 무전 엔진을 띄우지 않습니다");
+            }
             FileLog.Info("초기화 완료. 로그: {0} / 설정: {1}", FileLog.Path, SettingsStore.Path);
         }
 
@@ -311,7 +357,7 @@ namespace TeamRadio56.SimHub
         {
             try
             {
-                string location = typeof(TeamRadio56Plugin).Assembly.Location;
+                string location = typeof(Nightshift).Assembly.Location;
                 return string.IsNullOrEmpty(location)
                     ? null : System.IO.Path.GetDirectoryName(location);
             }
@@ -353,7 +399,7 @@ namespace TeamRadio56.SimHub
                     FileLog.Warn("플러그인 폴더를 알 수 없어 업데이트 기능을 끕니다");
                     return;
                 }
-                var service = new UpdateService(new HttpDownloader { UserAgent = "teamradio56/" + Version });
+                var service = new UpdateService(new HttpDownloader { UserAgent = "nightshift/" + Version });
                 _updater = new UpdateController(service, Version, dir, UpdateCacheDir);
                 _updater.CheckAttempted += at =>
                 {
@@ -620,28 +666,27 @@ namespace TeamRadio56.SimHub
         }
 
         /// <summary>
-        /// Dash Studio/LED 등에서 쓸 프로퍼티 노출. 이름은
-        /// "TeamRadio56Plugin.이름"으로 보인다.
+        /// Dash Studio/LED 등에서 쓸 프로퍼티 노출. 이름은 "Nightshift.이름"으로 보인다 (클래스 이름이 앞머리).
+        /// Radio.* 는 무전 엔진이 낸 것이라 팀라디오가 꺼져 있으면 비거나 false. Spotter.*·Race.* 는 엔진과
+        /// 따로 공유 메모리에서 계산해 팀라디오를 꺼도 나온다. 예전 TeamRadio56Plugin.* 이름은 없다.
         /// </summary>
         private void AttachOverlayProperties()
         {
             this.AttachDelegate("Connected", () => IsConnected);
-            // 항상 "builtin" — 예전 대시보드 바인딩이 깨지지 않게 남겨 둔다
-            this.AttachDelegate("EngineMode", () => "builtin");
             this.AttachDelegate("InSession", () => _overlay.InSession);
-            this.AttachDelegate("LastRadio", () => LastRadioText());
-            this.AttachDelegate("LastRadioAgeSec", () => LastRadioAgeSec());
-            this.AttachDelegate("LastRadioDropped", () => LastRadioDropped());
-            this.AttachDelegate("SpotterLeft", () => _overlay.SpotterLeft);
-            this.AttachDelegate("SpotterRight", () => _overlay.SpotterRight);
-            this.AttachDelegate("NearestAheadM", () => _overlay.NearestAheadM);
-            this.AttachDelegate("NearestBehindM", () => _overlay.NearestBehindM);
-            this.AttachDelegate("GapAheadSec", () => _overlay.GapAheadSec);
-            this.AttachDelegate("GapBehindSec", () => _overlay.GapBehindSec);
-            this.AttachDelegate("Position", () => _overlay.Position);
-            this.AttachDelegate("ClassPosition", () => _overlay.ClassPosition);
-            this.AttachDelegate("HasDamage", () => HasIssue("damage"));
-            this.AttachDelegate("HasFuelIssue", () => HasIssue("fuel"));
+            this.AttachDelegate("Radio.LastCall", () => LastRadioText());
+            this.AttachDelegate("Radio.LastCallAgeSec", () => LastRadioAgeSec());
+            this.AttachDelegate("Radio.LastCallDropped", () => LastRadioDropped());
+            this.AttachDelegate("Radio.HasDamage", () => HasIssue("damage"));
+            this.AttachDelegate("Radio.HasFuelIssue", () => HasIssue("fuel"));
+            this.AttachDelegate("Spotter.Left", () => _overlay.SpotterLeft);
+            this.AttachDelegate("Spotter.Right", () => _overlay.SpotterRight);
+            this.AttachDelegate("Spotter.NearestAheadM", () => _overlay.NearestAheadM);
+            this.AttachDelegate("Spotter.NearestBehindM", () => _overlay.NearestBehindM);
+            this.AttachDelegate("Race.GapAheadSec", () => _overlay.GapAheadSec);
+            this.AttachDelegate("Race.GapBehindSec", () => _overlay.GapBehindSec);
+            this.AttachDelegate("Race.Position", () => _overlay.Position);
+            this.AttachDelegate("Race.ClassPosition", () => _overlay.ClassPosition);
         }
 
         private RecentCall LastCall()

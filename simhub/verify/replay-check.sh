@@ -357,7 +357,7 @@ if [ -n "$PWSH" ]; then
     # Actions가 쓰는 -Ci 경로 — 메타 파일, 태그 대조, 한글 요약은 UTF-8 파일로.
     # 실패 경로는 멈춤(Read-Host) 없이 바로 끝나야 한다 (러너가 무한 대기하지 않게).
     REL_NUM=$(sed -n 's/.*public const string Version = "\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' \
-        simhub/src/TeamRadio56.SimHub/TeamRadio56Plugin.cs)
+        simhub/src/TeamRadio56.SimHub/Nightshift.cs)
     printf '릴리스 도구 검증 (CI)\n둘째 줄\n' > "$OUT/rel/notes.txt"
     if "$PWSH" -NoProfile -NonInteractive -File release.ps1 -Ci -TestDllDir "$OUT/rel/dlls" \
         -OutDir "$OUT/rel/ci/assets" -MetaDir "$OUT/rel/ci/meta" -ExpectTag "v$REL_NUM" \

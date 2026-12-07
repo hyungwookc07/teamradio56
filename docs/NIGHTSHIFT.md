@@ -2,7 +2,7 @@
 
 teamradio56 플러그인을 Nightshift 대시보드 시리즈의 SimHub 플러그인으로 키운다. 무전은 Nightshift 의
 일부가 되고, 대시보드가 쓰는 계산 값과 대시 설치·업데이트가 더해진다. 이 문서는 구조와 순서를 정한다.
-**아직 코드는 바뀌지 않았다.**
+**지금: 1단계(이름과 틀)까지 코드에 들어갔다** — 아래 "순서".
 
 ## 정한 것
 
@@ -24,8 +24,9 @@ simhub/src/
     Update/                   플러그인 자체 업데이트 + 음성 팩 (지금 그대로)
     Config/ Diagnostics/      설정 파일, 로그 (지금 그대로)
   TeamRadio56.SimHub
-    Nightshift.cs             플러그인 클래스 (지금 TeamRadio56Plugin.cs)
+    Nightshift.cs             플러그인 클래스 (예전 TeamRadio56Plugin.cs)
     설정 화면                  탭: 상태 · 대시보드 · 데이터 · 팀라디오 · 업데이트
+                              (지금은 상태 · 팀라디오 · 업데이트. 대시보드·데이터는 그 모듈과 함께)
 ```
 
 규칙:
@@ -34,7 +35,8 @@ simhub/src/
   그래야 나중에 하나를 떼어 내도 어렵지 않다.
 - **Core 는 지금처럼 SimHub 을 참조하지 않는다.** 새 모듈도 net8 에서 리플레이로 테스트한다.
   SimHub 에서 값을 받아야 하는 부분(GameData 읽기)은 플러그인 쪽에서 평범한 값으로 바꿔 Core 에 넘긴다.
-- **모듈마다 켜고 끈다.** 무전이 꺼져 있으면 엔진과 음성 워커를 띄우지 않는다.
+- **모듈마다 켜고 끈다.** 무전이 꺼져 있으면 엔진과 음성 워커를 띄우지 않는다 (설정 키 `RadioEnabled`,
+  `Nightshift.SetRadioEnabled`). 스포터·순위 같은 오버레이 속성은 공유 메모리에서 바로 계산하므로 계속 나온다.
 - 설정 화면은 지금처럼 XAML 없이 코드로 조립하고, 문자열은 `Loc.cs` 의 ko/en 표에 둔다
   (`verify/build-check.sh` 의 키 검사가 그대로 적용된다).
 
@@ -42,7 +44,8 @@ simhub/src/
 
 ### Radio
 
-지금 무전 엔진 그대로. 바뀌는 것은 설정 화면이 "팀라디오" 탭 하나로 들어가는 것과 오버레이 속성의 앞머리뿐이다.
+지금 무전 엔진 그대로. 바뀐 것은 설정 화면이 "팀라디오" 탭 하나로 들어간 것, 켜기 스위치, 오버레이 속성
+이름뿐이다 (아래 "이름").
 
 ### Data
 
@@ -96,12 +99,18 @@ PC 에서 확인할 것:
 ## 이름
 
 - **화면에 보이는 이름은 Nightshift.** 왼쪽 메뉴, 설정 화면, `PluginName`, 설명.
-- **플러그인 클래스 이름을 `Nightshift` 로 바꾼다 (제안, 확정 전).** SimHub 속성의 앞머리가 클래스 이름이라
-  (지금 `TeamRadio56Plugin.LastRadio`) 속성이 `Nightshift.…` 로 보이게 된다.
-  - 무전 속성은 `Nightshift.Radio.LastRadio` 처럼 묶는다. 이름 안의 점이 SimHub 에서 그대로 되는지는 PC 에서 확인하고,
-    안 되면 `Nightshift.RadioLastRadio` 로 한다.
+- **플러그인 클래스 이름은 `Nightshift` (정함, 반영함).** SimHub 속성의 앞머리가 클래스 이름이라
+  예전 `TeamRadio56Plugin.LastRadio` 같은 속성이 이제 `Nightshift.…` 로 보인다.
+  - 지금 속성: `Connected`, `InSession`, `Radio.LastCall` `Radio.LastCallAgeSec` `Radio.LastCallDropped`
+    `Radio.HasDamage` `Radio.HasFuelIssue`, `Spotter.Left` `Spotter.Right` `Spotter.NearestAheadM`
+    `Spotter.NearestBehindM`, `Race.GapAheadSec` `Race.GapBehindSec` `Race.Position` `Race.ClassPosition`.
+    `EngineMode`(늘 `builtin`)는 뺐다. 옛 이름과의 대응은 `simhub/README.md` 의 오버레이 절.
+  - 이름 안의 점이 SimHub 에서 그대로 되는지는 PC 에서 확인한다. 안 되면 `Nightshift.RadioLastCall` 처럼 붙인다.
+    Data 모듈 속성(`Energy.Pct` …)도 같은 결과를 따른다.
   - 대가: `TeamRadio56Plugin.*` 를 쓰던 오버레이는 한 번 깨진다. SimHub 은 새 플러그인으로 보고 처음에 켤지
-    다시 묻는다. 릴리스 노트와 설정 화면에 적는다.
+    다시 묻는다. README·INSTALL 에 적었고, 릴리스 노트에도 적는다. simrut 의 대시보드는 이 속성을 쓰지 않는다.
+  - 사이트의 팀라디오 설치 안내(simrut `site/src/views/TeamRadio.astro`, "teamradio56 에 체크")는 이 버전이
+    릴리스될 때 같이 고친다.
 - **DLL 파일 이름은 바꾸지 않는다.** 이미 깔린 버전의 업데이터(`PluginSwap.DllNames`)는
   `TeamRadio56.Core.dll` 과 `TeamRadio56.SimHub.dll` 두 이름만 꺼내 갈아 끼운다. 이름을 바꾼 릴리스는
   기존 사용자에게 자동으로 가지 않는다. 바꾸려면 먼저 매니페스트에서 DLL 목록을 읽는 업데이터를 한 번 낸다.
@@ -113,6 +122,7 @@ PC 에서 확인할 것:
 ## 순서
 
 1. **이름과 틀.** `Nightshift` 클래스와 메뉴, 설정 탭 틀, 모듈 스위치. 무전 동작은 그대로.
+   — 코드에 들어갔다. 버전은 아직 올리지 않았고, PC 확인(탭 모양, 점 든 속성 이름, 다시 켜기 창, 스위치)이 남았다.
 2. **Data 모듈.** 위 첫 후보와 리플레이 테스트. 그다음 Nightshift iPad 를 이 속성으로 옮겨 바인딩을 줄인다.
 3. **Dashboards 모듈.** 사이트의 `catalog.json` 과 대시 탭. SimHub 용 Nightshift 휠 대시가 생기면 같이.
 4. **저장소 정리.** 파이썬 레퍼런스 앱과 음성 팩 도구를 `radio/` 아래로, `Logic/` 을 `Radio/` 로,
@@ -121,6 +131,5 @@ PC 에서 확인할 것:
 
 ## 정할 것
 
-- 클래스 이름 변경으로 오버레이 속성 앞머리를 `Nightshift` 로 바꿀지 (제안: 바꾼다. 플러그인이 어릴 때가 싸다)
 - 저장소 이름을 바꿀지, 바꾼다면 언제
 - Data 속성 이름 (위 표는 안)

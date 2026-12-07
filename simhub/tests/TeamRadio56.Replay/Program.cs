@@ -86,7 +86,7 @@ namespace TeamRadio56.Replay
                 else if (args[i] == "--release-check" && i + 1 < args.Length)
                     return ReleaseCheck.Run(args[++i],
                         ArgValue(args, "--plugin-source")
-                            ?? "simhub/src/TeamRadio56.SimHub/TeamRadio56Plugin.cs",
+                            ?? "simhub/src/TeamRadio56.SimHub/Nightshift.cs",
                         ArgValue(args, "--manifest"),
                         ArgValue(args, "--audio-dir"));
                 else if (args[i] == "--coverage")

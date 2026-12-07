@@ -26,9 +26,9 @@ err() { echo "::error::$*"; exit 1; }
 warn() { echo "::warning::$*"; }
 
 FULL=$(sed -n 's/.*public[[:space:]]\{1,\}const[[:space:]]\{1,\}string[[:space:]]\{1,\}Version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' \
-    simhub/src/TeamRadio56.SimHub/TeamRadio56Plugin.cs | head -n1)
+    simhub/src/TeamRadio56.SimHub/Nightshift.cs | head -n1)
 NUM=$(printf '%s' "$FULL" | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' || true)
-[ -n "$NUM" ] || err "TeamRadio56Plugin.Version이 x.y.z로 시작하지 않습니다: '$FULL'"
+[ -n "$NUM" ] || err "Nightshift.Version이 x.y.z로 시작하지 않습니다: '$FULL'"
 TAG="v$NUM"
 
 # 게시물은 main에 들어간 커밋에서만 (기능 브랜치의 태그·브랜치로 사용자 업데이트가 나가지 않게)
@@ -113,7 +113,7 @@ if LATEST=$(published_plugin_max "$TAG"); then
     else
         top=$(printf '%s\n%s\n' "$LATEST" "$NUM" | sort -V | tail -n1)
         if [ "$LATEST" = "$NUM" ] || [ "$top" != "$NUM" ]; then
-            msg="이번 버전 $NUM 이(가) 게시된 최신 $LATEST 보다 높지 않습니다 — TeamRadio56Plugin.Version을 올리세요"
+            msg="이번 버전 $NUM 이(가) 게시된 최신 $LATEST 보다 높지 않습니다 — Nightshift.Version을 올리세요"
             if [ "$PUBLISH" = true ]; then err "$msg"; fi
             warn "$msg (dry run이라 계속)"
         fi

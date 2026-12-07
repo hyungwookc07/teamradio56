@@ -26,6 +26,10 @@ namespace TeamRadio56.Core.Config
         /// <summary>설정 화면 언어 (ko/en) — 플러그인 UI 전용. 무전은 항상 영어.</summary>
         public string UiLanguage { get; set; } = "ko";
 
+        // -- 모듈 --------------------------------------------------------
+        /// <summary>팀라디오 모듈 — 끄면 무전 엔진·음성 워커를 띄우지 않는다.</summary>
+        public bool RadioEnabled { get; set; } = true;
+
         // -- 음성 --------------------------------------------------------
         /// <summary>끄면 무전을 소리 없이 자막·최근 무전에만 낸다.</summary>
         public bool VoiceEnabled { get; set; } = true;
@@ -172,7 +176,7 @@ namespace TeamRadio56.Core.Config
             try
             {
                 var sb = new StringBuilder();
-                sb.AppendLine("# teamradio56 설정 — SimHub 좌측 메뉴에서 수정하는 편이 안전합니다.");
+                sb.AppendLine("# Nightshift 설정 — SimHub 좌측 메뉴(Nightshift)에서 수정하는 편이 안전합니다.");
                 foreach (PropertyInfo prop in Properties())
                 {
                     object value = prop.GetValue(settings, null);

@@ -215,7 +215,7 @@ simhub/            # SimHub 플러그인 + C# 엔진 (simhub/README.md)
 `voice_lines/audio_pack.txt`, `release.bat` / `release.ps1`, `update.bat`(소스 빌드 + DLL 복사).
 
 요약: 릴리스(플러그인 zip + `teamradio56-release.txt` 매니페스트)는 한 단계다 —
-`TeamRadio56Plugin.Version`과 같은 `vX.Y.Z` 태그를 main 커밋에 push하거나 GitHub 화면에서
+`Nightshift.Version`(`Nightshift.cs`)과 같은 `vX.Y.Z` 태그를 main 커밋에 push하거나 GitHub 화면에서
 그 릴리스를 만들면, GitHub Actions가 실제 SimHub 어셈블리로 플러그인을 빌드하고, 멘트 집합이
 바뀌었으면 음성 팩(별도 `audio-<pack>` 프리릴리스)을 먼저 렌더·게시해(약 2시간 더) 기술자를
 main에 커밋한 뒤 릴리스를 채운다. 태그를 push할 수 없으면 main 커밋을 `release/vX.Y.Z`

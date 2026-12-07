@@ -263,7 +263,7 @@ unset GITHUB_SHA GITHUB_OUTPUT GITHUB_STEP_SUMMARY GITHUB_REPOSITORY
 
 REPO=hyungwookc07/teamradio56
 FULL=$(sed -n 's/.*public const string Version = "\([^"]*\)".*/\1/p' \
-    simhub/src/TeamRadio56.SimHub/TeamRadio56Plugin.cs | head -n1)
+    simhub/src/TeamRadio56.SimHub/Nightshift.cs | head -n1)
 NUM=$(grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' <<< "$FULL")
 TAG=v$NUM
 # 이번 버전보다 높은 버전 (부 번호 +1) — 저장소 버전이 올라가도 그대로 맞게

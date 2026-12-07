@@ -92,7 +92,7 @@ namespace TeamRadio56.Core.Diagnostics
         /// <summary>세션 시작 시 헤더 (이전 실행과 구분).</summary>
         public static void Banner(string version)
         {
-            Write("INFO", "==== teamradio56 " + version + " 시작 ====");
+            Write("INFO", "==== Nightshift " + version + " 시작 ====");
         }
     }
 }
