@@ -29,7 +29,43 @@ namespace TeamRadio56.Core.Dashboards
         /// <summary>시리즈 이름 (소문자 한 낱말) — Nightshift 시리즈는 "nightshift". 없거나 이상하면 null (그 밖의 대시).</summary>
         public string Series { get; internal set; }
 
+        /// <summary>같은 배치의 MOZA 판 — 목록의 MOZA 항목과 서로를 가리킬 때만. 없으면 null.</summary>
+        public MozaEntry Moza { get; internal set; }
+
+        /// <summary>목록이 적은 짝의 slug — 짝을 맞출 때만 쓴다.</summary>
+        internal string PairSlug { get; set; }
+
         /// <summary>Nightshift 시리즈인가 — 대시보드 탭이 다른 대시와 따로 묶는다.</summary>
+        public bool IsNightshift => Series == DashCatalog.SeriesNightshift;
+
+        public string Summary(string lang) => lang == "en" ? SummaryEn : SummaryKo;
+        public Uri Page(string lang) => lang == "en" ? PageEn : PageKo;
+    }
+
+    /// <summary>
+    /// 사이트 목록의 MOZA Pit House 대시 하나 (.mzdash) — 플러그인은 설치하지 않는다. 확인해서 사용자가 고른
+    /// 곳에 파일로 저장해 주면, 사용자가 Pit House 에서 가져온다.
+    /// </summary>
+    public sealed class MozaEntry
+    {
+        public string Slug { get; internal set; }
+        public string Name { get; internal set; }
+        public string SummaryKo { get; internal set; }
+        public string SummaryEn { get; internal set; }
+        /// <summary>받을 파일 — 목록과 같은 호스트의 절대 주소.</summary>
+        public Uri Url { get; internal set; }
+        public Uri PageKo { get; internal set; }
+        public Uri PageEn { get; internal set; }
+        /// <summary>저장할 때 처음 보이는 파일 이름 (폴더 없는 이름, .mzdash 또는 .zip).</summary>
+        public string FileName { get; internal set; }
+        public string Sha256 { get; internal set; }
+        public long Size { get; internal set; }
+        public string Series { get; internal set; }
+        /// <summary>같은 배치의 SimHub 판 — 서로를 가리킬 때만. 없으면 null.</summary>
+        public DashEntry Simhub { get; internal set; }
+
+        internal string PairSlug { get; set; }
+
         public bool IsNightshift => Series == DashCatalog.SeriesNightshift;
 
         public string Summary(string lang) => lang == "en" ? SummaryEn : SummaryKo;
@@ -41,6 +77,8 @@ namespace TeamRadio56.Core.Dashboards
     /// 규칙: 형식은 넓히기만 한다 — 모르는 필드는 무시하고, 형식 번호가 1이 아니면(깨진 변경은 새 파일로
     /// 나온다) 읽지 않는다. 항목 하나가 이상하면 그 항목만 빼고(Skipped에 이유), 나머지는 쓴다.
     /// 파일 주소는 목록과 같은 scheme·호스트·포트만 — 목록이 다른 곳의 파일을 받게 하지 못한다.
+    /// dashboards 는 SimHub 대시만, MOZA 대시는 따로 moza 에 있다 (그 칸을 모르는 옛 플러그인이 MOZA 파일을
+    /// 설치하려 들지 않게). 같은 배치의 두 판은 SimHub 항목의 moza, MOZA 항목의 simhub 이 서로를 가리킨다.
     /// </summary>
     public sealed class DashCatalog
     {
@@ -55,6 +93,8 @@ namespace TeamRadio56.Core.Dashboards
         private static readonly Regex FolderRx = new Regex(@"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$", RegexOptions.CultureInvariant);
         private static readonly Regex VersionRx = new Regex(@"^\d+\.\d+\.\d+$", RegexOptions.CultureInvariant);
         private static readonly Regex SeriesRx = new Regex(@"^[a-z0-9][a-z0-9-]{0,31}$", RegexOptions.CultureInvariant);
+        private static readonly Regex FileRx = new Regex(@"^[A-Za-z0-9][A-Za-z0-9 _.()-]{0,99}\.(mzdash|zip)$",
+                                                         RegexOptions.CultureInvariant);
         private static readonly string[] Reserved =
         {
             "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
@@ -62,12 +102,15 @@ namespace TeamRadio56.Core.Dashboards
         };
 
         public IReadOnlyList<DashEntry> Entries { get; }
+        /// <summary>MOZA 대시 — 받아서 파일로 저장만 한다.</summary>
+        public IReadOnlyList<MozaEntry> Moza { get; }
         /// <summary>뺀 항목과 이유 — 로그용.</summary>
         public IReadOnlyList<string> Skipped { get; }
 
-        private DashCatalog(List<DashEntry> entries, List<string> skipped)
+        private DashCatalog(List<DashEntry> entries, List<MozaEntry> moza, List<string> skipped)
         {
             Entries = entries;
+            Moza = moza;
             Skipped = skipped;
         }
 
@@ -80,6 +123,21 @@ namespace TeamRadio56.Core.Dashboards
             if (folder == null || !FolderRx.IsMatch(folder) || folder.EndsWith(".") || folder.EndsWith(" "))
                 return false;
             string stem = folder.Split('.')[0].Trim();
+            foreach (string r in Reserved)
+                if (string.Equals(stem, r, StringComparison.OrdinalIgnoreCase))
+                    return false;
+            return true;
+        }
+
+        /// <summary>
+        /// MOZA 대시를 저장할 이름으로 쓸 수 있는가 — 폴더 없는 이름, 영숫자로 시작, 영숫자·공백·_ . ( ) - 만,
+        /// .mzdash 또는 .zip 으로 끝나고, Windows 예약 이름이 아님.
+        /// </summary>
+        public static bool IsSafeFileName(string name)
+        {
+            if (name == null || !FileRx.IsMatch(name))
+                return false;
+            string stem = name.Split('.')[0].Trim();
             foreach (string r in Reserved)
                 if (string.Equals(stem, r, StringComparison.OrdinalIgnoreCase))
                     return false;
@@ -127,7 +185,37 @@ namespace TeamRadio56.Core.Dashboards
                 else
                     entries.Add(entry);
             }
-            return new DashCatalog(entries, skipped);
+
+            // slug 는 사이트 전체에서 하나 — 화면이 slug 로 진행·결과를 찾으므로 겹치는 MOZA 항목은 뺀다
+            var slugs = new HashSet<string>(StringComparer.Ordinal);
+            foreach (DashEntry e in entries)
+                slugs.Add(e.Slug);
+            var moza = new List<MozaEntry>();
+            foreach (MozaDto m in dto.Moza ?? new MozaDto[0])
+            {
+                string why = CheckMoza(m, catalogUrl, out MozaEntry entry);
+                if (why == null && !slugs.Add(entry.Slug))
+                    why = "slug 가 앞 항목과 겹침";
+                if (why != null)
+                    skipped.Add("moza " + (m != null && m.Slug != null ? m.Slug : "?") + ": " + why);
+                else
+                    moza.Add(entry);
+            }
+
+            // 짝은 둘이 서로를 가리킬 때만 — 한쪽만 적었으면 둘 다 짝 없이 보인다
+            foreach (DashEntry e in entries)
+            {
+                if (e.PairSlug == null)
+                    continue;
+                foreach (MozaEntry m in moza)
+                    if (m.Slug == e.PairSlug && m.PairSlug == e.Slug && m.Simhub == null)
+                    {
+                        e.Moza = m;
+                        m.Simhub = e;
+                        break;
+                    }
+            }
+            return new DashCatalog(entries, moza, skipped);
         }
 
         /// <summary>
@@ -215,6 +303,43 @@ namespace TeamRadio56.Core.Dashboards
                 MinPlugin = e.MinPlugin,
                 // 시리즈는 묶어 보이는 데만 쓴다 — 이상하면 항목을 빼지 않고 시리즈 없음으로
                 Series = e.Series != null && SeriesRx.IsMatch(e.Series) ? e.Series : null,
+                PairSlug = e.Moza,
+            };
+            return null;
+        }
+
+        private static string CheckMoza(MozaDto m, Uri catalogUrl, out MozaEntry entry)
+        {
+            entry = null;
+            if (m == null)
+                return "빈 항목";
+            if (m.Slug == null || !SlugRx.IsMatch(m.Slug))
+                return "slug 이상";
+            if (string.IsNullOrWhiteSpace(m.Name))
+                return "이름 없음";
+            if (!IsSafeFileName(m.File))
+                return "파일 이름을 쓸 수 없음";
+            if (!Sha256Util.IsHex64(m.Sha256))
+                return "sha256 이상";
+            if (m.Size <= 0 || m.Size > MaxDashBytes)
+                return "크기 이상";
+            Uri url = SameHost(catalogUrl, m.Url);
+            if (url == null)
+                return "파일 주소가 목록과 다른 곳";
+            entry = new MozaEntry
+            {
+                Slug = m.Slug,
+                Name = m.Name.Trim(),
+                SummaryKo = m.Summary?.Ko ?? "",
+                SummaryEn = m.Summary?.En ?? m.Summary?.Ko ?? "",
+                Url = url,
+                PageKo = SameHost(catalogUrl, m.Page?.Ko),
+                PageEn = SameHost(catalogUrl, m.Page?.En) ?? SameHost(catalogUrl, m.Page?.Ko),
+                FileName = m.File,
+                Sha256 = m.Sha256.ToLowerInvariant(),
+                Size = m.Size,
+                Series = m.Series != null && SeriesRx.IsMatch(m.Series) ? m.Series : null,
+                PairSlug = m.Simhub,
             };
             return null;
         }
@@ -236,6 +361,7 @@ namespace TeamRadio56.Core.Dashboards
         {
             [DataMember(Name = "format")] public int Format { get; set; }
             [DataMember(Name = "dashboards")] public EntryDto[] Dashboards { get; set; }
+            [DataMember(Name = "moza")] public MozaDto[] Moza { get; set; }
         }
 
         [DataContract]
@@ -251,6 +377,22 @@ namespace TeamRadio56.Core.Dashboards
             [DataMember(Name = "size")] public long Size { get; set; }
             [DataMember(Name = "min_plugin")] public string MinPlugin { get; set; }
             [DataMember(Name = "series")] public string Series { get; set; }
+            [DataMember(Name = "moza")] public string Moza { get; set; }
+        }
+
+        [DataContract]
+        private sealed class MozaDto
+        {
+            [DataMember(Name = "slug")] public string Slug { get; set; }
+            [DataMember(Name = "name")] public string Name { get; set; }
+            [DataMember(Name = "summary")] public PairDto Summary { get; set; }
+            [DataMember(Name = "url")] public string Url { get; set; }
+            [DataMember(Name = "page")] public PairDto Page { get; set; }
+            [DataMember(Name = "file")] public string File { get; set; }
+            [DataMember(Name = "sha256")] public string Sha256 { get; set; }
+            [DataMember(Name = "size")] public long Size { get; set; }
+            [DataMember(Name = "series")] public string Series { get; set; }
+            [DataMember(Name = "simhub")] public string Simhub { get; set; }
         }
 
         [DataContract]

@@ -12,7 +12,7 @@ namespace TeamRadio56.Replay
 {
     /// <summary>
     /// --dash-selftest [사이트 목록 사본]: Dashboards 모듈 — 사이트 목록(catalog.json) 읽기, DashTemplates 에
-    /// 설치(바뀐 파일만, 실패하면 되돌리기), 설치 기록과 상태, 컨트롤러 흐름. 네트워크는 가짜 다운로더,
+    /// 설치(바뀐 파일만, 실패하면 되돌리기), 설치 기록과 상태, 컨트롤러 흐름, MOZA 판 받아 저장하기. 네트워크는 가짜 다운로더,
     /// 잠긴 파일은 FaultyFileOps 로 흉내 낸다. 목록 사본(simhub/tests/fixtures/dash_catalog_sample.json)은 simrut 이 실제로
     /// 내는 파일을 그대로 복사한 것이라, 사이트와 플러그인이 같은 형식을 읽는지 본다.
     /// </summary>
@@ -30,6 +30,7 @@ namespace TeamRadio56.Replay
             try
             {
                 Section("목록 읽기", Catalog);
+                Section("MOZA 목록과 짝", MozaCatalog);
                 if (samplePath != null)
                     Section("사이트가 내는 목록 사본 (" + Path.GetFileName(samplePath) + ")", () => Sample(samplePath));
                 Section("설치 — 새로, 같은 것 다시, 바뀐 파일만", Install);
@@ -38,6 +39,7 @@ namespace TeamRadio56.Replay
                 Section("임시 파일 정리", Cleanup);
                 Section("설치 기록·상태", RecordsAndStatus);
                 Section("컨트롤러 (가짜 다운로더)", Controller);
+                Section("MOZA 판 받아 저장", MozaSave);
             }
             finally
             {
@@ -69,6 +71,18 @@ namespace TeamRadio56.Replay
 
         private static string Cat(params string[] entries) =>
             "{\"format\":1,\"series\":\"모르는 필드\",\"dashboards\":[" + string.Join(",", entries) + "]}";
+
+        private static string Moza(string slug, string file, string sha, long size = 100, string url = null,
+                                   string extra = "")
+        {
+            return "{\"slug\":\"" + slug + "\",\"name\":\"" + slug + " moza\",\"summary\":{\"ko\":\"한국어\",\"en\":\"English\"},"
+                   + "\"url\":\"" + (url ?? "/dashboards/" + slug + "/" + file) + "\","
+                   + "\"page\":{\"ko\":\"/ko/dashboards/" + slug + "/\",\"en\":\"/dashboards/" + slug + "/\"},"
+                   + "\"file\":\"" + file + "\",\"sha256\":\"" + sha + "\",\"size\":" + size + extra + "}";
+        }
+
+        private static string CatWithMoza(string[] dashboards, params string[] moza) =>
+            "{\"format\":1,\"dashboards\":[" + string.Join(",", dashboards) + "],\"moza\":[" + string.Join(",", moza) + "]}";
 
         private static readonly string ShaA = new string('a', 64);
         private static readonly string ShaB = new string('b', 64);
@@ -135,6 +149,60 @@ namespace TeamRadio56.Replay
             Check(c.Skipped.Any(s => s.StartsWith("dup:") && s.Contains("겹침")), "폴더가 겹치면(대소문자 무시) 뒤의 것을 뺌");
         }
 
+        private static void MozaCatalog()
+        {
+            DashCatalog c = DashCatalog.Parse(Cat(Entry("one", "One", ShaA)), CatalogUrl);
+            Check(c.Moza != null && c.Moza.Count == 0 && c.Entries[0].Moza == null, "moza 칸이 없는 목록 → MOZA 없음 (null 아님)");
+
+            c = DashCatalog.Parse(CatWithMoza(
+                new[]
+                {
+                    Entry("wheel", "Wheel", ShaA, extra: ",\"series\":\"nightshift\",\"moza\":\"fsr2\""),
+                    Entry("half", "Half", ShaA, extra: ",\"moza\":\"lone\""),
+                    Entry("ghost", "Ghost", ShaA, extra: ",\"moza\":\"nowhere\""),
+                },
+                Moza("fsr2", "Nightshift_FSR2.mzdash", ShaB.ToUpperInvariant(), 4321,
+                     extra: ",\"series\":\"nightshift\",\"simhub\":\"wheel\",\"variants\":[1]"),
+                Moza("lone", "Lone (v2).zip", ShaA),
+                Moza("plain", "Plain.mzdash", ShaA, extra: ",\"simhub\":\"half\"")), CatalogUrl);
+            Check(c.Entries.Count == 3 && c.Moza.Count == 3 && c.Skipped.Count == 0,
+                  "SimHub 3개, MOZA 3개 (뺀 것 " + string.Join("; ", c.Skipped) + ")");
+            DashEntry wheel = c.Entries[0];
+            MozaEntry fsr2 = c.Moza[0];
+            Check(wheel.Moza == fsr2 && fsr2.Simhub == wheel, "서로를 가리키는 두 판은 짝");
+            Check(fsr2.Url.AbsoluteUri == "https://simracing-utils.pages.dev/dashboards/fsr2/Nightshift_FSR2.mzdash"
+                  && fsr2.FileName == "Nightshift_FSR2.mzdash" && fsr2.Size == 4321 && fsr2.Sha256 == ShaB,
+                  "MOZA 주소·파일 이름·크기·sha256(소문자로)");
+            Check(fsr2.IsNightshift && fsr2.Page("ko").AbsoluteUri.EndsWith("/ko/dashboards/fsr2/")
+                  && fsr2.Summary("en") == "English", "MOZA 시리즈·페이지·소개");
+            Check(c.Entries[1].Moza == null && c.Moza[1].Simhub == null && c.Moza[2].Simhub == null,
+                  "한쪽만 가리키면 짝이 아님 (half→lone, plain→half)");
+            Check(c.Entries[2].Moza == null, "목록에 없는 MOZA 를 가리키면 짝 없음");
+            Check(c.Moza[1].FileName == "Lone (v2).zip" && !c.Moza[1].IsNightshift, "괄호·공백 있는 zip 이름, 시리즈 없음");
+
+            c = DashCatalog.Parse(CatWithMoza(
+                new[] { Entry("wheel", "Wheel", ShaA) },
+                Moza("ok", "Ok.mzdash", ShaA),
+                Moza("other-host", "Other.mzdash", ShaA, url: "https://evil.example/Other.mzdash"),
+                Moza("folder", "a/b.mzdash", ShaA),
+                Moza("back", "a\\\\b.mzdash", ShaA),
+                Moza("exe", "Run.exe", ShaA),
+                Moza("noext", "Plain", ShaA),
+                Moza("reserved", "CON.mzdash", ShaA),
+                Moza("hidden", ".x.mzdash", ShaA),
+                Moza("bad-sha", "Sha.mzdash", "1234"),
+                Moza("zero", "Zero.mzdash", ShaA, size: 0),
+                Moza("huge", "Huge.mzdash", ShaA, size: DashCatalog.MaxDashBytes + 1),
+                Moza("wheel", "Wheel.mzdash", ShaA),
+                Moza("ok", "Ok2.mzdash", ShaA)), CatalogUrl);
+            Check(c.Moza.Count == 1 && c.Moza[0].Slug == "ok" && c.Entries.Count == 1,
+                  "이상한 MOZA 항목은 그것만 빠짐 (남은 것: " + string.Join(",", c.Moza.Select(m => m.Slug)) + ")");
+            Check(c.Skipped.Count == 12 && c.Skipped.All(x => x.StartsWith("moza ")), "빠진 이유 12개 (실제 " + c.Skipped.Count + ")");
+            Check(c.Skipped.Any(x => x.StartsWith("moza wheel:") && x.Contains("겹침")), "SimHub 대시와 같은 slug 는 뺌");
+            Check(DashCatalog.IsSafeFileName("Peugeot_9X8_FSR2.mzdash") && !DashCatalog.IsSafeFileName("nul.zip")
+                  && !DashCatalog.IsSafeFileName("x.mzdash ") && !DashCatalog.IsSafeFileName(null), "파일 이름 검사");
+        }
+
         private static void Sample(string path)
         {
             DashCatalog c = DashCatalog.Parse(File.ReadAllText(path, Encoding.UTF8), CatalogUrl);
@@ -150,6 +218,16 @@ namespace TeamRadio56.Replay
             // 사이트가 Nightshift 시리즈에 series 를 붙인다 (meta.json "series": "nightshift")
             Check(c.Entries.Any(e => e.IsNightshift) && c.Entries.Any(e => !e.IsNightshift),
                   "사본에 Nightshift 시리즈와 그 밖의 대시가 둘 다 있음");
+            // MOZA 판은 따로 moza 목록에 — 짝(meta.json "pair")은 서로를 가리킨다
+            Check(c.Moza.Count > 0, "사본에 MOZA 목록이 있음 (" + c.Moza.Count + "개)");
+            foreach (MozaEntry m in c.Moza)
+            {
+                Check(m.Url.Host == CatalogUrl.Host && DashCatalog.IsSafeFileName(m.FileName)
+                      && m.Url.AbsolutePath.EndsWith("/" + m.FileName), m.Slug + ": MOZA 주소와 파일 이름 " + m.Url);
+                Check(m.Page("ko") != null && m.Page("en") != null && m.Summary("ko").Length > 0, m.Slug + ": MOZA 페이지·소개");
+            }
+            Check(c.Entries.Any(e => e.Moza != null && e.IsNightshift && e.Moza.IsNightshift && e.Moza.Simhub == e),
+                  "사본에 Nightshift 의 SimHub·MOZA 짝이 있음");
         }
 
         // -- 설치 ----------------------------------------------------------------
@@ -463,6 +541,87 @@ namespace TeamRadio56.Replay
             Directory.Delete(Path.Combine(templates, "Night"), true);
             Check(new DashController(templates, recordPath, work, dl, CatalogUrl, "0.20.1-lite").State.Installed == 0,
                   "폴더를 지우면 설치 0개 (기록만 남음)");
+        }
+
+        private static void MozaSave()
+        {
+            string templates = NewDir("moza-templates");
+            string pluginDir = NewDir("moza-plugin");
+            string work = Path.Combine(_root, "moza-work");
+            string downloads = NewDir("moza-downloads");
+            var dl = new FakeDownloader();
+            byte[] simhub = File.ReadAllBytes(Zip(("Wheel/Wheel.djson", "{}")));
+            byte[] mzdash = B("{\"name\":\"Nightshift FSR2\",\"v\":1}");
+            string mozaUrl = "https://simracing-utils.pages.dev/dashboards/fsr2/Nightshift_FSR2.mzdash";
+            void Publish(byte[] listed)
+            {
+                dl.Files[CatalogUrl.AbsoluteUri] = B(CatWithMoza(
+                    new[] { Entry("wheel", "Wheel", Sha256Util.OfBytes(simhub), simhub.Length, extra: ",\"moza\":\"fsr2\"") },
+                    Moza("fsr2", "Nightshift_FSR2.mzdash", Sha256Util.OfBytes(listed), listed.Length, extra: ",\"simhub\":\"wheel\"")));
+            }
+            Publish(mzdash);
+            dl.Files[mozaUrl] = mzdash;
+            var ctl = new DashController(templates, Path.Combine(pluginDir, DashRecords.FileName), work, dl, CatalogUrl, "0.21.0");
+            string target = Path.Combine(downloads, "Nightshift_FSR2.mzdash");
+
+            ctl.SaveMoza("fsr2", target);
+            Check(ctl.State.Error == UpdateErrorKind.NotFound && ctl.State.ErrorSlug == "fsr2" && !File.Exists(target),
+                  "목록 전엔 받을 것이 없음 (NotFound)");
+
+            ctl.Refresh();
+            ctl.SaveMoza("fsr2", target);
+            Check(ctl.State.Error == null && ctl.State.SavedSlug == "fsr2" && ctl.State.SavedPath == target,
+                  "저장 성공 (" + ctl.State.Error + ")");
+            Check(File.Exists(target) && File.ReadAllBytes(target).SequenceEqual(mzdash), "고른 곳에 받은 그대로");
+            Check(Directory.GetFiles(downloads).Length == 1, "저장한 폴더에 임시 파일이 남지 않음");
+            Check(!Directory.Exists(work) || Directory.GetFiles(work).Length == 0, "받은 파일은 지움");
+            Check(!Directory.Exists(Path.Combine(templates, "Nightshift_FSR2")) && Directory.GetDirectories(templates).Length == 0,
+                  "MOZA 판은 DashTemplates 에 설치하지 않음");
+
+            // 사이트가 고쳤다 — 같은 곳에 다시 받으면 덮는다
+            byte[] v2 = B("{\"name\":\"Nightshift FSR2\",\"v\":2,\"more\":true}");
+            Publish(v2);
+            dl.Files[mozaUrl] = v2;
+            ctl.Refresh();
+            ctl.SaveMoza("fsr2", target);
+            Check(ctl.State.Error == null && File.ReadAllBytes(target).SequenceEqual(v2), "있던 파일을 새 판으로 덮음");
+
+            // 받은 것이 목록과 다르면 고른 곳을 건드리지 않는다
+            dl.Files[mozaUrl] = mzdash;
+            ctl.SaveMoza("fsr2", target);
+            Check(ctl.State.Error == UpdateErrorKind.Integrity && ctl.State.ErrorSlug == "fsr2" && ctl.State.SavedSlug == null,
+                  "크기·해시 불일치 → Integrity");
+            Check(File.ReadAllBytes(target).SequenceEqual(v2) && Directory.GetFiles(downloads).Length == 1,
+                  "불일치면 있던 파일 그대로, 임시 파일 없음");
+            dl.Files[mozaUrl] = v2;
+
+            ctl.SaveMoza("fsr2", "relative.mzdash");
+            Check(ctl.State.Error == UpdateErrorKind.Io, "상대 경로는 거절 (Io)");
+            ctl.SaveMoza("fsr2", Path.Combine(downloads, "no-such-folder", "x.mzdash"));
+            Check(ctl.State.Error == UpdateErrorKind.Io && Directory.GetFiles(downloads).Length == 1, "없는 폴더 → Io, 남는 것 없음");
+            ctl.SaveMoza("wheel", target);
+            Check(ctl.State.Error == UpdateErrorKind.NotFound, "SimHub 대시 slug 로는 MOZA 저장 없음");
+
+            // 백그라운드 — 받는 동안 BusySlug 는 MOZA slug, 다른 작업은 거절
+            string second = Path.Combine(downloads, "copy.mzdash");
+            dl.Gate = new ManualResetEventSlim(false);
+            Check(ctl.StartSaveMoza("fsr2", second), "StartSaveMoza 시작");
+            Check(ctl.State.Busy && ctl.State.BusySlug == "fsr2" && ctl.State.SavedSlug == null, "도는 동안 Busy, BusySlug = MOZA slug");
+            Check(!ctl.StartInstall("wheel"), "도는 동안 설치 거절");
+            dl.Gate.Set();
+            for (int i = 0; i < 200 && ctl.State.Busy; i++)
+                Thread.Sleep(10);
+            Check(!ctl.State.Busy && ctl.State.SavedSlug == "fsr2" && ctl.State.SavedPath == second
+                  && File.ReadAllBytes(second).SequenceEqual(v2), "백그라운드 저장 끝");
+            dl.Gate = null;
+
+            // 다음 작업이 시작되면 "저장했습니다"는 지워진다
+            dl.Files["https://simracing-utils.pages.dev/dashboards/wheel/Wheel.simhubdash"] = simhub;
+            Check(ctl.StartInstall("wheel"), "StartInstall 시작");
+            for (int i = 0; i < 200 && ctl.State.Busy; i++)
+                Thread.Sleep(10);
+            Check(ctl.State.SavedSlug == null && ctl.State.SavedPath == null && ctl.State.InstalledSlug == "wheel",
+                  "설치하면 저장 표시는 지워짐 (" + ctl.State.Error + ")");
         }
 
         // -- 도우미 ----------------------------------------------------------------

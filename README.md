@@ -254,7 +254,7 @@ and `Nightshift.SimHub.dll` first.
 ## Settings
 
 The settings screen has six tabs: **Status** (a summary tile per module — click one to go to its tab — and the files),
-**Nightshift** (install and update the Nightshift series dashboards, built to the same look as this plugin),
+**Nightshift** (install and update the Nightshift series dashboards, built to the same look as this plugin, and save their MOZA versions),
 **Dashboards** (the site's other SimHub dashboards),
 **Data** (every property Nightshift publishes to SimHub, with its live value),
 **Team radio** (an on/off switch, then every radio setting) and **Updates**.
@@ -267,7 +267,7 @@ explanation.
 | Section | Setting | Default | What it does |
 |---|---|---|---|
 | **Status** tab | Summary tiles (Game, Dashboards, Team radio, Updates), [Open log], [Open settings file] | | The connected game and which shared memory it reads, how many dashboards are installed and whether they have updates, whether team radio is on and its last call, the plugin version. Click a tile to go to its tab; a tile with something to tell lights its top-right corner. |
-| **Nightshift** tab | [Refresh list], [Open DashTemplates folder], per dashboard [Install] / [Update] / [Reinstall], [View on the site] | | The Nightshift series SimHub dashboards from the simrut site (same look as this plugin). Installs into SimHub's `DashTemplates` folder after checking the file; asks before overwriting a dashboard you edited or added yourself. Pick which device shows which dashboard in SimHub. |
+| **Nightshift** tab | [Refresh list], [Open DashTemplates folder], per dashboard [Install] / [Update] / [Reinstall], [Get the MOZA version], [View on the site] | | The Nightshift series SimHub dashboards from the simrut site (same look as this plugin). Installs into SimHub's `DashTemplates` folder after checking the file; asks before overwriting a dashboard you edited or added yourself. Pick which device shows which dashboard in SimHub. Where the same layout also comes as a MOZA Pit House dashboard, [Get the MOZA version] checks and saves the `.mzdash` where you choose, for you to import in Pit House (the plugin does not install it). |
 | **Dashboards** tab | [Refresh list], [Open DashTemplates folder], per dashboard [Install] / [Update] / [Reinstall], [View on the site] | | The other SimHub dashboards published on the simrut site. Installs into SimHub's `DashTemplates` folder after checking the file; asks before overwriting a dashboard you edited or added yourself. Pick which device shows which dashboard in SimHub. |
 | **Data** tab | | | Each `Nightshift.*` property with its current value and meaning, refreshed every second. Click a name to copy it for a dashboard or overlay. |
 | **Team radio** tab | Team radio on | off on a fresh install (on after an update) | Turning it on offers to download the voice pack if there is none. Off = no radio engine and no sound; the radio settings below and the voice pack button on the Updates tab are hidden. Overlay properties such as the spotter and positions still update. |

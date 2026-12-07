@@ -448,6 +448,8 @@ namespace TeamRadio56.SimHub
             public DashState Drawn;
 
             public bool Holds(DashEntry e) => e.IsNightshift == Nightshift;
+            /// <summary>짝 없는 MOZA 대시는 Nightshift 시리즈만, Nightshift 탭에 따로 (짝이 있으면 그 SimHub 카드가 같이 보인다).</summary>
+            public bool Holds(MozaEntry m) => Nightshift && m.IsNightshift && m.Simhub == null;
         }
 
         /// <summary>
@@ -552,10 +554,17 @@ namespace TeamRadio56.SimHub
             pane.Refresh.IsEnabled = !st.Busy;
 
             var entries = new List<DashEntry>();
+            var mozaOnly = new List<MozaEntry>();
             if (st.Catalog != null)
+            {
                 foreach (DashEntry e in st.Catalog.Entries)
                     if (pane.Holds(e))
                         entries.Add(e);
+                foreach (MozaEntry m in st.Catalog.Moza)
+                    if (pane.Holds(m))
+                        mozaOnly.Add(m);
+            }
+            int count = entries.Count + mozaOnly.Count;
 
             if (!d.TemplatesDirExists)
                 SetText(pane.Status, string.Format(L("dash_no_templates"), d.TemplatesDir), Off);
@@ -564,7 +573,7 @@ namespace TeamRadio56.SimHub
             else if (st.Error != null && st.ErrorSlug == null)
                 SetText(pane.Status, string.Format(L("dash_failed_list"), DashError(st.Error.Value)), Off);
             else if (st.Catalog != null)
-                SetText(pane.Status, entries.Count == 0 ? L("dash_none") : string.Format(L("dash_count"), entries.Count,
+                SetText(pane.Status, count == 0 ? L("dash_none") : string.Format(L("dash_count"), count,
                         st.CheckedAt.HasValue ? st.CheckedAt.Value.ToString("HH:mm") : "-"), Dim);
             else
                 SetText(pane.Status, "", Dim);
@@ -572,11 +581,14 @@ namespace TeamRadio56.SimHub
             pane.List.Children.Clear();
             foreach (DashEntry e in entries)
                 DashRow(pane.List, d, st, e);
+            foreach (MozaEntry m in mozaOnly)
+                MozaRow(pane.List, st, m);
         }
 
         /// <summary>
-        /// 대시 하나 — 이름과 상태, 소개, 오른쪽에 [설치]·[사이트에서 보기], 진행·결과 한 줄. 잘린 모서리는
-        /// 업데이트 있음 라임, 고친 흔적·새 플러그인 필요 호박색, 이 대시의 설치 실패 빨강.
+        /// 대시 하나 — 이름과 상태, 소개, 오른쪽에 [설치]·([MOZA 판 받기])·[사이트에서 보기], 진행·결과 한 줄.
+        /// 같은 배치의 MOZA 판이 있으면 같은 카드에서 파일로 받는다. 잘린 모서리는 업데이트 있음 라임, 고친 흔적·
+        /// 새 플러그인 필요 호박색, 이 대시(또는 그 MOZA 판)의 설치·저장 실패 빨강.
         /// </summary>
         private void DashRow(StackPanel list, DashController d, DashState st, DashEntry e)
         {
@@ -585,6 +597,7 @@ namespace TeamRadio56.SimHub
                 status = DashStatus.NotInstalled;
             bool needsPlugin = d.NeedsNewerPlugin(e);
             bool failed = st.Error != null && st.ErrorSlug == e.Slug;
+            bool mozaFailed = e.Moza != null && st.Error != null && st.ErrorSlug == e.Moza.Slug;
 
             var body = new DockPanel();
             var buttons = new StackPanel
@@ -603,6 +616,12 @@ namespace TeamRadio56.SimHub
             var install = (Button)MakeButton(label, () => InstallDash(e, status), main);
             install.IsEnabled = !st.Busy && d.TemplatesDirExists;
             buttons.Children.Add(install);
+            if (e.Moza != null)
+            {
+                var moza = (Button)MakeButton(L("btn_dash_moza"), () => SaveMoza(e.Moza));
+                moza.IsEnabled = !st.Busy;
+                buttons.Children.Add(moza);
+            }
             Uri page = e.Page(Loc.Lang);
             if (page != null)
                 buttons.Children.Add(MakeButton(L("btn_dash_page"), () => OpenFile(page.AbsoluteUri)));
@@ -646,6 +665,14 @@ namespace TeamRadio56.SimHub
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 4, 0, 0),
                 });
+            if (e.Moza != null)
+                info.Children.Add(new TextBlock
+                {
+                    Text = string.Format(L("dash_moza_pair"), e.Moza.Name),
+                    Foreground = Dim,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 4, 0, 0),
+                });
 
             string note = null;
             Brush noteBrush = Dim;
@@ -669,13 +696,15 @@ namespace TeamRadio56.SimHub
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 6, 0, 0),
                 });
+            if (e.Moza != null)
+                MozaNote(info, st, e.Moza);
             body.Children.Add(info);
 
             list.Children.Add(new CutPanel
             {
                 Fill = NsTheme.Panel,
                 Cut = 16,
-                CornerFill = failed ? Off
+                CornerFill = failed || mozaFailed ? Off
                            : status == DashStatus.UpdateAvailable ? Accent
                            : status == DashStatus.Modified || needsPlugin ? Warn
                            : null,
@@ -697,6 +726,168 @@ namespace TeamRadio56.SimHub
                 return;
             if (d.StartInstall(e.Slug))
                 RefreshDash();
+        }
+
+        /// <summary>
+        /// 짝 없는 MOZA 대시 하나 — 플러그인은 설치하지 않는다. 이름과 "MOZA Pit House용", 소개, 오른쪽에
+        /// [MOZA 판 받기]·[사이트에서 보기], 진행·결과 한 줄. 잘린 모서리는 저장 실패 빨강만.
+        /// </summary>
+        private void MozaRow(StackPanel list, DashState st, MozaEntry m)
+        {
+            var body = new DockPanel();
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(12, 0, -8, 0),
+            };
+            DockPanel.SetDock(buttons, Dock.Right);
+            var save = (Button)MakeButton(L("btn_dash_moza"), () => SaveMoza(m), true);
+            save.IsEnabled = !st.Busy;
+            buttons.Children.Add(save);
+            Uri page = m.Page(Loc.Lang);
+            if (page != null)
+                buttons.Children.Add(MakeButton(L("btn_dash_page"), () => OpenFile(page.AbsoluteUri)));
+            body.Children.Add(buttons);
+
+            var info = new StackPanel();
+            var nameRow = new WrapPanel();
+            nameRow.Children.Add(new TextBlock
+            {
+                Text = m.Name,
+                FontFamily = NsTheme.Display,
+                FontSize = 17,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Fg,
+                Margin = new Thickness(0, 0, 10, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            nameRow.Children.Add(new TextBlock
+            {
+                Text = L("dash_moza_only"),
+                Foreground = Dim,
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 12.5,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            info.Children.Add(nameRow);
+            info.Children.Add(new TextBlock
+            {
+                Text = m.Summary(Loc.Lang),
+                Foreground = Dim,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 0),
+            });
+            MozaNote(info, st, m);
+            body.Children.Add(info);
+
+            list.Children.Add(new CutPanel
+            {
+                Fill = NsTheme.Panel,
+                Cut = 16,
+                CornerFill = st.Error != null && st.ErrorSlug == m.Slug ? Off : null,
+                Padding = new Thickness(16, 12, 18, 14),
+                Margin = new Thickness(0, 0, 0, 10),
+                Child = body,
+            });
+        }
+
+        /// <summary>MOZA 판 받기의 진행·결과 한 줄 — 저장했으면 넣는 법과 [폴더에서 보기].</summary>
+        private void MozaNote(StackPanel info, DashState st, MozaEntry m)
+        {
+            string note = null;
+            Brush noteBrush = Dim;
+            bool saved = st.SavedSlug == m.Slug && st.SavedPath != null;
+            if (st.Busy && st.BusySlug == m.Slug)
+                note = L("dash_moza_saving");
+            else if (saved)
+            {
+                bool zip = st.SavedPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
+                note = string.Format(zip ? L("dash_moza_saved_zip") : L("dash_moza_saved"), st.SavedPath);
+                noteBrush = Ok;
+            }
+            else if (st.Error != null && st.ErrorSlug == m.Slug)
+            {
+                note = string.Format(L("dash_moza_failed"), MozaError(st.Error.Value));
+                noteBrush = Off;
+            }
+            if (note == null)
+                return;
+            info.Children.Add(new TextBlock
+            {
+                Text = note,
+                Foreground = noteBrush,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 6, 0, 0),
+            });
+            if (saved)
+            {
+                string path = st.SavedPath;
+                var show = (FrameworkElement)MakeButton(L("btn_dash_show_file"), () => ShowInFolder(path));
+                show.HorizontalAlignment = HorizontalAlignment.Left;
+                show.Margin = new Thickness(0, 8, 0, 0);
+                info.Children.Add(show);
+            }
+        }
+
+        /// <summary>
+        /// 저장할 곳을 묻고(처음엔 다운로드 폴더, 사이트의 파일 이름) 받기를 시작한다. 같은 이름의 파일이 있으면
+        /// 대화상자가 덮을지 묻는다.
+        /// </summary>
+        private void SaveMoza(MozaEntry m)
+        {
+            DashController d = _plugin.Dashboards;
+            if (d == null)
+                return;
+            string ext = System.IO.Path.GetExtension(m.FileName);
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = string.Format(L("dash_moza_dialog"), m.Name),
+                FileName = m.FileName,
+                DefaultExt = ext,
+                AddExtension = true,
+                OverwritePrompt = true,
+                Filter = L("dash_moza_filter") + " (*" + ext + ")|*" + ext,
+            };
+            string downloads = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            if (System.IO.Directory.Exists(downloads))
+                dialog.InitialDirectory = downloads;
+            Window owner = Window.GetWindow(this);
+            bool? ok = owner != null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
+            if (ok != true || string.IsNullOrEmpty(dialog.FileName))
+                return;
+            if (d.StartSaveMoza(m.Slug, dialog.FileName))
+                RefreshDash();
+        }
+
+        /// <summary>탐색기에서 그 파일을 골라 둔 채로 폴더를 연다.</summary>
+        private static void ShowInFolder(string path)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + path + "\"");
+            }
+            catch (Exception ex)
+            {
+                FileLog.Error("폴더 열기 실패: " + path, ex);
+            }
+        }
+
+        /// <summary>MOZA 판 저장 실패의 까닭 — 쓰기 실패는 DashTemplates 가 아니라 고른 폴더 이야기다.</summary>
+        private static string MozaError(UpdateErrorKind kind)
+        {
+            switch (kind)
+            {
+                case UpdateErrorKind.Network:
+                    return L("dash_err_network");
+                case UpdateErrorKind.NotFound:
+                    return L("dash_err_notfound");
+                case UpdateErrorKind.Integrity:
+                    return L("dash_err_integrity");
+                default:
+                    return L("dash_moza_err_write");
+            }
         }
 
         private static string DashStatusText(DashStatus status, out Brush brush)

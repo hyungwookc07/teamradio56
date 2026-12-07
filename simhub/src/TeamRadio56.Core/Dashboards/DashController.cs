@@ -15,15 +15,18 @@ namespace TeamRadio56.Core.Dashboards
         public IReadOnlyDictionary<string, DashStatus> Status { get; internal set; }
             = new Dictionary<string, DashStatus>();
         public bool Busy { get; internal set; }
-        /// <summary>설치 중인 대시 (목록 받는 중이면 null).</summary>
+        /// <summary>설치 중이거나 받는 중인 대시 — MOZA 판이면 그 slug (목록 받는 중이면 null).</summary>
         public string BusySlug { get; internal set; }
         public DateTime? CheckedAt { get; internal set; }
         /// <summary>마지막 작업의 실패 — 성공하면 지워진다.</summary>
         public UpdateErrorKind? Error { get; internal set; }
-        /// <summary>실패한 설치의 대시 (목록 받기 실패면 null).</summary>
+        /// <summary>실패한 설치·저장의 대시 — MOZA 판이면 그 slug (목록 받기 실패면 null).</summary>
         public string ErrorSlug { get; internal set; }
         /// <summary>방금 설치한 대시 — 화면이 "설치했습니다"를 보이게.</summary>
         public string InstalledSlug { get; internal set; }
+        /// <summary>방금 저장한 MOZA 대시와 저장한 곳 — 화면이 "저장했습니다"를 보이게.</summary>
+        public string SavedSlug { get; internal set; }
+        public string SavedPath { get; internal set; }
         /// <summary>설치 기록이 있고 djson 이 DashTemplates 에 그대로 있는 대시 수 — 목록 없이도 안다 (상태 탭 요약).</summary>
         public int Installed { get; internal set; }
 
@@ -31,8 +34,9 @@ namespace TeamRadio56.Core.Dashboards
     }
 
     /// <summary>
-    /// Dashboards 모듈 — 사이트 목록 받기, 대시 받기·확인·설치, 설치 기록. 화면은 Start* 로 백그라운드에서
-    /// 돌리고 Changed 를 받아 State 를 다시 그린다. 셀프테스트는 Refresh/Install 을 바로 부른다.
+    /// Dashboards 모듈 — 사이트 목록 받기, 대시 받기·확인·설치, 설치 기록, MOZA 판 받아 저장하기. 화면은
+    /// Start* 로 백그라운드에서 돌리고 Changed 를 받아 State 를 다시 그린다. 셀프테스트는 Refresh/Install/SaveMoza 를
+    /// 바로 부른다.
     /// 다른 모듈을 참조하지 않는다 (Update 의 받기·해시·zip 검사만 쓴다).
     /// </summary>
     public sealed class DashController
@@ -75,6 +79,8 @@ namespace TeamRadio56.Core.Dashboards
 
         public bool StartInstall(string slug) => Start(slug, () => Install(slug));
 
+        public bool StartSaveMoza(string slug, string target) => Start(slug, () => SaveMoza(slug, target));
+
         private bool Start(string slug, Action work)
         {
             lock (_gate)
@@ -85,6 +91,8 @@ namespace TeamRadio56.Core.Dashboards
                 s.Busy = true;
                 s.BusySlug = slug;
                 s.InstalledSlug = null;
+                s.SavedSlug = null;
+                s.SavedPath = null;
                 _state = s;
             }
             Raise();
@@ -194,15 +202,7 @@ namespace TeamRadio56.Core.Dashboards
             }
             finally
             {
-                if (file != null)
-                {
-                    try
-                    {
-                        if (File.Exists(file))
-                            File.Delete(file);
-                    }
-                    catch (Exception) { }
-                }
+                DeleteQuietly(file);
             }
             int installed = CountInstalled();
             Finish(s =>
@@ -214,6 +214,83 @@ namespace TeamRadio56.Core.Dashboards
                 s.InstalledSlug = error == null ? slug : null;
                 s.Installed = installed;
             });
+        }
+
+        /// <summary>
+        /// 목록의 MOZA 대시 하나를 받아 확인하고 target(절대 경로, 사용자가 고른 곳)에 쓴다. 설치는 하지 않는다 —
+        /// 사용자가 Pit House 에서 가져온다. 받은 것이 맞을 때만 target 을 건드린다 (같은 폴더의 임시 이름에 쓴 뒤
+        /// 바꿔 끼운다). 실패는 State.Error 로.
+        /// </summary>
+        public void SaveMoza(string slug, string target)
+        {
+            UpdateErrorKind? error = null;
+            MozaEntry entry = FindMoza(_state.Catalog, slug);
+            string file = null;
+            string part = null;
+            try
+            {
+                if (entry == null)
+                    throw new UpdateException(UpdateErrorKind.NotFound, "목록에 없는 MOZA 대시: " + slug);
+                if (string.IsNullOrEmpty(target) || !Path.IsPathRooted(target))
+                    throw new UpdateException(UpdateErrorKind.Io, "저장할 곳이 절대 경로가 아님: " + target);
+                Directory.CreateDirectory(_workDir);
+                file = Path.Combine(_workDir, "moza-" + entry.Slug + ".download");
+                _downloader.DownloadFile(entry.Url.AbsoluteUri, file, null, CancellationToken.None);
+                long size = new FileInfo(file).Length;
+                if (size != entry.Size)
+                    throw new UpdateException(UpdateErrorKind.Integrity,
+                        "받은 MOZA 대시 크기가 목록과 다름: " + size + " ≠ " + entry.Size);
+                Sha256Util.Verify(file, entry.Sha256);
+
+                part = target + ".nightshift-part";
+                File.Copy(file, part, true);
+                if (File.Exists(target))
+                {
+                    try
+                    {
+                        File.Replace(part, target, null);
+                    }
+                    catch (IOException)
+                    {
+                        // 바꿔 끼우기를 못 하는 드라이브 (일부 네트워크·USB) — 받은 것은 이미 확인했으니 덮어 쓴다
+                        File.Copy(part, target, true);
+                    }
+                }
+                else
+                    File.Move(part, target);
+                part = null;
+                FileLog.Info("MOZA 대시 저장: " + entry.Name + " → " + target);
+            }
+            catch (Exception ex)
+            {
+                UpdateException ue = UpdateException.From(ex, "MOZA 대시 저장");
+                error = ue.Kind;
+                FileLog.Warn("MOZA 대시 저장 실패 (" + slug + "): " + ue.Message);
+            }
+            finally
+            {
+                DeleteQuietly(file);
+                DeleteQuietly(part);
+            }
+            Finish(s =>
+            {
+                s.Error = error;
+                s.ErrorSlug = error == null ? null : slug;
+                s.SavedSlug = error == null ? slug : null;
+                s.SavedPath = error == null ? target : null;
+            });
+        }
+
+        private static void DeleteQuietly(string path)
+        {
+            if (path == null)
+                return;
+            try
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch (Exception) { }
         }
 
         private IReadOnlyDictionary<string, DashStatus> Measure(DashCatalog catalog, Dictionary<string, DashRecord> records)
@@ -256,6 +333,16 @@ namespace TeamRadio56.Core.Dashboards
             foreach (DashEntry e in catalog.Entries)
                 if (e.Slug == slug)
                     return e;
+            return null;
+        }
+
+        private static MozaEntry FindMoza(DashCatalog catalog, string slug)
+        {
+            if (catalog == null)
+                return null;
+            foreach (MozaEntry m in catalog.Moza)
+                if (m.Slug == slug)
+                    return m;
             return null;
         }
 

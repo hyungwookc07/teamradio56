@@ -107,7 +107,20 @@ simhub/src/
 
 - 사이트가 빌드할 때 `https://simracing-utils.pages.dev/dashboards/catalog.json` 을 만든다 (simrut
   `site/scripts/catalog.mjs`). 대시마다 slug, 이름, 소개(ko/en), 파일 주소, 사이트 페이지(ko/en), DashTemplates
-  폴더, sha256, 크기, 필요하면 `min_plugin`, 시리즈면 `series`. SimHub 형식만 싣는다. 형식 번호 `format: 1`.
+  폴더, sha256, 크기, 필요하면 `min_plugin`, 시리즈면 `series`. `dashboards` 에는 SimHub 형식만 싣는다. 형식 번호 `format: 1`.
+- **MOZA 판은 따로 `moza` 목록에.** 같은 모양의 MOZA Pit House 대시(`.mzdash`)는 `dashboards` 옆의 `moza` 에
+  slug, 이름, 소개, 파일 주소, 페이지, 저장할 파일 이름(`file`), sha256, 크기, `series` 로 싣는다. 칸을 따로 둔 것은
+  `dashboards` 의 항목을 전부 SimHub 대시로 설치하는 옛 플러그인이 MOZA 파일을 보지 않게 하려고다(모르는 칸은
+  무시하므로). 사이트 meta.json 의 `pair` 로 같은 배치의 두 판을 짝짓는다 — SimHub 항목엔 `moza: <slug>`, MOZA
+  항목엔 `simhub: <slug>`. 플러그인은 **둘이 서로를 가리킬 때만** 짝으로 본다.
+  - 짝이 있는 SimHub 카드에 [MOZA 판 받기]가 붙는다. 짝 없는 Nightshift 시리즈 MOZA 대시는 Nightshift 탭에
+    받기만 하는 카드로 나온다. 시리즈가 아닌 MOZA 대시(9X8, LMP2)는 플러그인에 보이지 않는다 — 사이트에서 받는다.
+  - 받기(`DashController.SaveMoza`): 저장 대화상자(처음엔 다운로드 폴더, 사이트의 파일 이름) → 작업 폴더에 받기 →
+    크기·sha256 확인 → 고른 곳의 `.nightshift-part` 에 쓴 뒤 바꿔 끼운다. 확인에 실패하면 고른 곳을 건드리지 않는다.
+    **플러그인은 MOZA 판을 설치하지 않는다** — Pit House 의 대시 폴더나 기기에 쓰는 공개된 방법이 없다. 저장한 뒤
+    경로, Pit House 의 Import 로 가져오라는 안내(같은 이름이 있으면 조용히 거부되니 먼저 지우라고), [폴더에서 보기].
+  - MOZA 항목 검사: slug, 이름, 파일 이름(폴더 없는 이름, 영숫자로 시작, 영숫자·공백·`_ . ( ) -`, `.mzdash`·`.zip`,
+    Windows 예약 이름 아님), sha256, 크기, 같은 호스트. SimHub 항목과 slug 가 겹치면 뺀다(화면이 slug 로 진행을 찾는다).
 - **Nightshift 시리즈는 탭을 따로 둔다.** 사이트 meta.json 의 `"series": "nightshift"` 가 목록의 `series` 로 온다.
   **Nightshift** 탭은 그 시리즈만, **대시보드** 탭은 나머지만 보인다(탭 안은 목록 순서). 목록은 하나라서 어느
   탭을 먼저 열든 한 번 받고, [목록 새로고침]도 같은 목록을 다시 받는다. 표시용 태그("Nightshift")에 기대지
@@ -129,6 +142,7 @@ simhub/src/
 - 목록은 Nightshift·대시보드 탭 중 하나를 처음 열 때(와 [목록 새로고침]) 받는다. 시작할 때는 받지 않는다. 기기마다 어떤 대시를
   띄울지는 SimHub 에서 고른다 (공개 API 가 없다).
 - 테스트: `teamradio56-replay --dash-selftest simhub/tests/fixtures/dash_catalog_sample.json` (replay-check 가 돌린다).
+  MOZA 목록·짝, 저장(덮어쓰기, 불일치면 건드리지 않음, 남는 임시 파일 없음)도 본다.
   `simhub/tests/fixtures/dash_catalog_sample.json` 은 simrut 이 실제로 내는 목록의 사본이다 — 목록 형식을 넓히면 사본도 새로
   복사해 플러그인이 읽는지 본다.
 
@@ -246,7 +260,8 @@ PC 에서 확인할 것(simhub/README.md "이번 단계에서 확인할 것" 11)
    — 지난 틱을 기억하지 않는 값 셋(`Car.Class` `Fuel.Pct` `PitLimiter`)이 들어갔다. 다음은 SimHub GameData·
    GameRawData 를 Core 로 넘기는 길(가상 에너지, 다른 게임), 그다음 랩마다 재는 값(`Energy.PerLap` …).
 3. **Dashboards 모듈.** 사이트의 `catalog.json` 과 대시 탭. SimHub 용 Nightshift 휠 대시가 생기면 같이.
-   — 목록·설치·업데이트·고친 대시 묻기가 들어갔다. PC 확인(위)이 남았고, 삭제·해상도별 판은 아직.
+   — 목록·설치·업데이트·고친 대시 묻기가 들어갔다. SimHub 휠 판(Nightshift Wheel)이 사이트에 생겼고, 그 MOZA 판
+   (Nightshift FSR2)을 같은 카드에서 파일로 받는다. PC 확인(위)이 남았고, 삭제·해상도별 판은 아직.
 4. **저장소 정리.** 파이썬 레퍼런스 앱과 음성 팩 도구를 `radio/` 아래로, `Logic/` 을 `Radio/` 로,
    README 첫 화면을 Nightshift 로. 경로를 쓰는 CI·도구(`verify/`, `tools/gen_*`, 워크플로)를 같이 고친다.
 5. (필요할 때) 매니페스트의 DLL 목록을 읽는 업데이터.

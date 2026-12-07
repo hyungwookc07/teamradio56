@@ -65,6 +65,76 @@
    "sha256": "de6eeac5a46acee4a0f24af0bba22aa4b0efbbc0c2903f069b5827d98a3edd12",
    "size": 368111,
    "series": "nightshift"
+  },
+  {
+   "slug": "nightshift-wheel",
+   "name": "Nightshift Wheel",
+   "summary": {
+    "ko": "Nightshift FSR2 휠 화면을 SimHub 로 옮긴 판. 같은 배치와 모양을 휠·리그에 단 화면, 대시로 쓰는 폰, PC 창에 띄웁니다.",
+    "en": "The Nightshift FSR2 wheel screen for SimHub: the same layout and look on a wheel or rig screen, a phone used as a dash, or a PC window."
+   },
+   "url": "/dashboards/nightshift-wheel/Nightshift_Wheel.simhubdash",
+   "page": {
+    "ko": "/ko/dashboards/nightshift-wheel/",
+    "en": "/dashboards/nightshift-wheel/"
+   },
+   "folder": "Nightshift_Wheel",
+   "sha256": "a1e489496d8566df7e4d2fb5cf5f344ca14f857e184bc34c49fbf4d0e9dec9f9",
+   "size": 169448,
+   "series": "nightshift",
+   "moza": "nightshift-fsr2"
+  }
+ ],
+ "moza": [
+  {
+   "slug": "lmp2-cosworth",
+   "name": "LMP2",
+   "summary": {
+    "ko": "르망 얼티메이트 속 LMP2 의 Cosworth 휠 화면을 MOZA FSR2 에 옮긴 대시보드입니다.",
+    "en": "The LMP2's Cosworth wheel screen from Le Mans Ultimate, moved onto the MOZA FSR2."
+   },
+   "url": "/dashboards/lmp2-cosworth/LMP2_FSR2.mzdash",
+   "page": {
+    "ko": "/ko/dashboards/lmp2-cosworth/",
+    "en": "/dashboards/lmp2-cosworth/"
+   },
+   "file": "LMP2_FSR2.mzdash",
+   "sha256": "9ae8b27ab81c003847c9954e420dffcce49446a398a07f6eed9244e900d369b1",
+   "size": 133089
+  },
+  {
+   "slug": "nightshift-fsr2",
+   "name": "Nightshift FSR2",
+   "summary": {
+    "ko": "Nightshift 시리즈의 MOZA FSR2 휠 화면. 검정 바탕에 대괄호로 나눈 칸, 라임 박스 안의 기어, 빗금 게이지. 경고할 수 있는 칸은 깎인 모서리가 경고 색으로 켜집니다.",
+    "en": "The Nightshift series' MOZA FSR2 wheel screen: bracketed cells on black, the gear in a lime box, slash gauges; a cell that can warn lights its cut corner."
+   },
+   "url": "/dashboards/nightshift-fsr2/Nightshift_FSR2.mzdash",
+   "page": {
+    "ko": "/ko/dashboards/nightshift-fsr2/",
+    "en": "/dashboards/nightshift-fsr2/"
+   },
+   "file": "Nightshift_FSR2.mzdash",
+   "sha256": "7ba23afde3fd3de271d49cb214ebdf6fbae71324d248173fd343420c76083f3d",
+   "size": 471999,
+   "series": "nightshift",
+   "simhub": "nightshift-wheel"
+  },
+  {
+   "slug": "peugeot-9x8",
+   "name": "Peugeot 9X8",
+   "summary": {
+    "ko": "르망 얼티메이트 속 푸조 9X8 의 실제 휠 화면을 MOZA FSR2 에 옮긴 대시보드입니다.",
+    "en": "The real Peugeot 9X8 wheel screen from Le Mans Ultimate, moved onto the MOZA FSR2."
+   },
+   "url": "/dashboards/peugeot-9x8/Peugeot_9X8_FSR2.mzdash",
+   "page": {
+    "ko": "/ko/dashboards/peugeot-9x8/",
+    "en": "/dashboards/peugeot-9x8/"
+   },
+   "file": "Peugeot_9X8_FSR2.mzdash",
+   "sha256": "bc031f63843737dc4d566b8b7269f9550bae63083af5c2cd3376ee6be20b2cf6",
+   "size": 278167
   }
  ]
 }
