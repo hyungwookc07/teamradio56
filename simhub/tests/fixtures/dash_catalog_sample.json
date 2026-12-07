@@ -63,7 +63,8 @@
    },
    "folder": "Nightshift_iPad",
    "sha256": "de6eeac5a46acee4a0f24af0bba22aa4b0efbbc0c2903f069b5827d98a3edd12",
-   "size": 368111
+   "size": 368111,
+   "series": "nightshift"
   }
  ]
 }

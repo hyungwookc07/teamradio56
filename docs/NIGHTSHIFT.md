@@ -107,7 +107,11 @@ simhub/src/
 
 - 사이트가 빌드할 때 `https://simracing-utils.pages.dev/dashboards/catalog.json` 을 만든다 (simrut
   `site/scripts/catalog.mjs`). 대시마다 slug, 이름, 소개(ko/en), 파일 주소, 사이트 페이지(ko/en), DashTemplates
-  폴더, sha256, 크기, 필요하면 `min_plugin`. SimHub 형식만 싣는다. 형식 번호 `format: 1`.
+  폴더, sha256, 크기, 필요하면 `min_plugin`, 시리즈면 `series`. SimHub 형식만 싣는다. 형식 번호 `format: 1`.
+- **Nightshift 시리즈는 따로 묶는다.** 사이트 meta.json 의 `"series": "nightshift"` 가 목록의 `series` 로 온다.
+  대시보드 탭은 Nightshift 시리즈를 위에 워드마크와 라임 ////로, 나머지를 "그 밖의 대시보드"로 나눠 보인다(묶음
+  안은 목록 순서). 표시용 태그("Nightshift")에 기대지 않으려고 칸을 따로 뒀다. `series` 가 이상한 값이면 항목을
+  빼지 않고 시리즈 없음으로 본다 — 묶어 보이는 데만 쓰는 칸이라서.
 - 플러그인(`DashCatalog`)은 형식 번호가 1이 아니거나 JSON 이 끝까지 오지 않았으면 목록 전체를 읽지 않고, 항목
   하나가 이상하면(폴더 이름, sha256, 크기 0·64 MB 초과, 목록과 다른 scheme·호스트의 파일 주소, 앞 항목과 겹치는
   폴더) 그 항목만 뺀다. 폴더 이름은 영숫자로 시작하는 영숫자·공백·`_ . -` 만, Windows 예약 이름 아님.

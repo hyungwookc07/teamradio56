@@ -511,8 +511,67 @@ namespace TeamRadio56.SimHub
             _dashList.Children.Clear();
             if (st.Catalog == null)
                 return;
+            // Nightshift 시리즈(사이트 meta.json 의 series)를 위에 따로, 나머지는 그 아래 — 목록 순서는 묶음 안에서 그대로
+            var series = new List<DashEntry>();
+            var others = new List<DashEntry>();
             foreach (DashEntry e in st.Catalog.Entries)
-                DashRow(d, st, e);
+                (e.IsNightshift ? series : others).Add(e);
+            if (series.Count > 0)
+            {
+                DashGroupHead(true, first: true);
+                foreach (DashEntry e in series)
+                    DashRow(d, st, e);
+            }
+            if (others.Count > 0)
+            {
+                DashGroupHead(false, first: series.Count == 0);
+                foreach (DashEntry e in others)
+                    DashRow(d, st, e);
+            }
+        }
+
+        /// <summary>
+        /// 대시 묶음의 머리 — Nightshift 시리즈는 워드마크와 라임 //// (이 화면 맨 위와 같은 표시), 나머지는 회색 제목.
+        /// </summary>
+        private void DashGroupHead(bool nightshift, bool first)
+        {
+            var groupRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, first ? 2 : 14, 0, 10),
+            };
+            if (nightshift)
+            {
+                var word = new TextBlock
+                {
+                    Text = NsTheme.Spaced("NIGHTSHIFT"),
+                    FontFamily = NsTheme.Display,
+                    FontSize = 15,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = Fg,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                AutomationProperties.SetName(word, "Nightshift");
+                groupRow.Children.Add(word);
+                TextBlock mark = NsTheme.Slashes(4, Accent, 13);
+                mark.Margin = new Thickness(8, 0, 12, 0);
+                groupRow.Children.Add(mark);
+                groupRow.Children.Add(new TextBlock
+                {
+                    Text = L("dash_group_nightshift"),
+                    Foreground = Dim,
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+            }
+            else
+                groupRow.Children.Add(new TextBlock
+                {
+                    Text = L("dash_group_other"),
+                    Foreground = Dim,
+                    FontSize = 14,
+                    FontWeight = FontWeights.SemiBold,
+                });
+            _dashList.Children.Add(groupRow);
         }
 
         /// <summary>

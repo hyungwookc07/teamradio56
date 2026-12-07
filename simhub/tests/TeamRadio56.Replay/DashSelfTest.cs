@@ -88,6 +88,16 @@ namespace TeamRadio56.Replay
             Check(one.MinPlugin == "0.21.0" && c.Entries[1].MinPlugin == null, "min_plugin");
             Check(c.Entries[1].Sha256 == ShaB && c.Entries[1].Folder == "Two Dash", "sha256 소문자로, 공백 있는 폴더 이름");
 
+            // 시리즈 — 묶어 보이는 데만 쓰므로 이상한 값은 항목을 빼지 않고 시리즈 없음으로
+            c = DashCatalog.Parse(Cat(
+                Entry("ns", "Ns", ShaA, extra: ",\"series\":\"nightshift\""),
+                Entry("odd", "Odd", ShaA, extra: ",\"series\":\"Night Shift!\""),
+                Entry("plain", "Plain", ShaA)), CatalogUrl);
+            Check(c.Entries.Count == 3 && c.Skipped.Count == 0, "series 가 이상해도 항목은 남음");
+            Check(c.Entries[0].IsNightshift && c.Entries[0].Series == "nightshift", "series nightshift → Nightshift 시리즈");
+            Check(c.Entries[1].Series == null && !c.Entries[1].IsNightshift, "이상한 series → 시리즈 없음");
+            Check(c.Entries[2].Series == null && !c.Entries[2].IsNightshift, "series 없음 → 그 밖의 대시");
+
             Throws(UpdateErrorKind.UnsupportedFormat,
                 () => DashCatalog.Parse("{\"format\":2,\"dashboards\":[]}", CatalogUrl), "형식 2는 읽지 않음");
             Throws(UpdateErrorKind.BadManifest, () => DashCatalog.Parse("{\"format\":1,", CatalogUrl), "깨진 JSON");
@@ -137,6 +147,9 @@ namespace TeamRadio56.Replay
                 Check(e.Page("ko") != null && e.Page("en") != null && e.Summary("ko").Length > 0 && e.Summary("en").Length > 0,
                       e.Slug + ": 페이지·소개 ko/en");
             }
+            // 사이트가 Nightshift 시리즈에 series 를 붙인다 (meta.json "series": "nightshift")
+            Check(c.Entries.Any(e => e.IsNightshift) && c.Entries.Any(e => !e.IsNightshift),
+                  "사본에 Nightshift 시리즈와 그 밖의 대시가 둘 다 있음");
         }
 
         // -- 설치 ----------------------------------------------------------------

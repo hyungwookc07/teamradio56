@@ -26,6 +26,11 @@ namespace TeamRadio56.Core.Dashboards
         public long Size { get; internal set; }
         /// <summary>필요한 최소 플러그인 버전 x.y.z — Nightshift.* 속성을 쓰는 대시만. 없으면 null.</summary>
         public string MinPlugin { get; internal set; }
+        /// <summary>시리즈 이름 (소문자 한 낱말) — Nightshift 시리즈는 "nightshift". 없거나 이상하면 null (그 밖의 대시).</summary>
+        public string Series { get; internal set; }
+
+        /// <summary>Nightshift 시리즈인가 — 대시보드 탭이 다른 대시와 따로 묶는다.</summary>
+        public bool IsNightshift => Series == DashCatalog.SeriesNightshift;
 
         public string Summary(string lang) => lang == "en" ? SummaryEn : SummaryKo;
         public Uri Page(string lang) => lang == "en" ? PageEn : PageKo;
@@ -43,10 +48,13 @@ namespace TeamRadio56.Core.Dashboards
         public const string DefaultUrl = "https://simracing-utils.pages.dev/dashboards/catalog.json";
         /// <summary>대시 파일 하나의 상한 — 글꼴·썸네일을 넣어도 몇 MB다. 넘으면 그 항목을 뺀다.</summary>
         public const long MaxDashBytes = 64L * 1024 * 1024;
+        /// <summary>Nightshift 시리즈의 series 값 (사이트 meta.json 의 "series").</summary>
+        public const string SeriesNightshift = "nightshift";
 
         private static readonly Regex SlugRx = new Regex(@"^[a-z0-9][a-z0-9-]{0,63}$", RegexOptions.CultureInvariant);
         private static readonly Regex FolderRx = new Regex(@"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$", RegexOptions.CultureInvariant);
         private static readonly Regex VersionRx = new Regex(@"^\d+\.\d+\.\d+$", RegexOptions.CultureInvariant);
+        private static readonly Regex SeriesRx = new Regex(@"^[a-z0-9][a-z0-9-]{0,31}$", RegexOptions.CultureInvariant);
         private static readonly string[] Reserved =
         {
             "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
@@ -205,6 +213,8 @@ namespace TeamRadio56.Core.Dashboards
                 Sha256 = e.Sha256.ToLowerInvariant(),
                 Size = e.Size,
                 MinPlugin = e.MinPlugin,
+                // 시리즈는 묶어 보이는 데만 쓴다 — 이상하면 항목을 빼지 않고 시리즈 없음으로
+                Series = e.Series != null && SeriesRx.IsMatch(e.Series) ? e.Series : null,
             };
             return null;
         }
@@ -240,6 +250,7 @@ namespace TeamRadio56.Core.Dashboards
             [DataMember(Name = "sha256")] public string Sha256 { get; set; }
             [DataMember(Name = "size")] public long Size { get; set; }
             [DataMember(Name = "min_plugin")] public string MinPlugin { get; set; }
+            [DataMember(Name = "series")] public string Series { get; set; }
         }
 
         [DataContract]
