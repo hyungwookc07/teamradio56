@@ -1,18 +1,26 @@
 name: audio-pack
-# 코코로 음성 팩 — CI에서 샤드 병렬 렌더 → 합치기 → zip 분할 → Microsoft Defender 검사(scan 잡, Windows)
-# → audio-<pack> 릴리스(프리릴리스, latest 아님) → voice_lines/audio_pack.txt를 커밋. 팩 릴리스는 한 번
+# 음성 팩 — CI에서 샤드 병렬 렌더 → 합치기 → zip 분할 → Microsoft Defender 검사(scan 잡, Windows)
+# → audio-<pack> 릴리스(프리릴리스, latest 아님) → 그 목소리의 기술자를 커밋. 목소리(voice)는 voices.py:
+# en-george = 영어 kokoro (voice_lines/audio_pack.txt), ko-m1 · ko-f4 = 한국어 Supertonic 3 남·여
+# (voice_lines/audio_pack_ko_m1.txt · _ko_f4.txt, 팩 ID supertonic3-ko-m1-v001 …). 팩 릴리스는 한 번
 # 게시하면 바꾸지 않는다. 검사는 게시 전 관문이다 — 위협·검사기 이상이면 publish(초안·기술자 커밋·공개)가
 # 돌지 않는다. dry run도 검사까지 돈다.
 # 단독 실행(workflow_dispatch)은 실행한 브랜치에 기술자를 커밋한다. release 워크플로는 멘트 집합이
-# 바뀐 릴리스에서 이 워크플로를 불러(workflow_call) 새 팩을 먼저 게시하고 기술자를 inputs.branch(main)에
-# 커밋한다 — 그때 github.*는 부른 실행(태그 push)의 것이다.
+# 바뀐 릴리스에서 이 워크플로를 불러(workflow_call) 새 영어 팩을 먼저 게시하고 기술자를 inputs.branch(main)에
+# 커밋한다 — 그때 github.*는 부른 실행(태그 push)의 것이다. 한국어 팩은 단독 실행으로만 만든다
+# (플러그인 릴리스는 그 기술자를 가리키기만 하고, 멘트 집합이 바뀌었으면 경고한다).
 on:
   workflow_dispatch:
     inputs:
       pack:
-        description: 팩 ID (zip 이름·태그 audio-<pack>). 멘트 집합이 바뀌면 새 ID — kokoro-v016은 HUD 리포트 3단계·도메인 확장 문장 포함
+        description: 팩 ID (zip 이름·태그 audio-<pack>). 멘트 집합이 바뀌면 새 ID — 영어 kokoro-v<숫자>, 한국어 supertonic3-ko-m1-v<숫자> · supertonic3-ko-f4-v<숫자>
         type: string
         default: kokoro-v016
+      voice:
+        description: 무전 목소리 (voices.py) — en-george 영어 kokoro, ko-m1 한국어 남성, ko-f4 한국어 여성 (Supertonic 3)
+        type: choice
+        options: [en-george, ko-m1, ko-f4]
+        default: en-george
       dry_run:
         description: 렌더·zip·아티팩트만 (게시·커밋 안 함)
         type: boolean
@@ -24,6 +32,10 @@ on:
         description: 팩 ID (release preflight가 정한 새 ID)
         type: string
         required: true
+      voice:
+        description: 무전 목소리 (voices.py — release는 en-george)
+        type: string
+        default: en-george
       dry_run:
         description: 렌더·zip·아티팩트만 (게시·커밋 안 함)
         type: boolean
@@ -37,6 +49,7 @@ permissions: {}
 env:
   REPO: hyungwookc07/teamradio56
   PACK: ${{ inputs.pack }}
+  VOICE: ${{ inputs.voice || 'en-george' }}
   KOKORO_MODEL_SHA256: 7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5
   KOKORO_VOICES_SHA256: bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d
 # 명시한 bash는 -eo pipefail로 돈다 (기본 bash -e는 '| tee' 실패를 삼킨다)
@@ -47,7 +60,7 @@ jobs:
   # 입력·트리 검사와 모델 캐시는 한 번만 — 렌더 샤드는 캐시를 먼저 쓰고, 없으면 받아서 sha256 확인
   prepare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
@@ -72,25 +85,43 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: 무전 목소리 (voices.py — 기술자·요구 파일·엔진)
+        run: python3 -I voices.py env "$VOICE" "$PACK" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-gates
         with:
-          requirements: tools/requirements-pack.txt
+          requirements: ${{ env.REQ }}
       - name: 렌더 전 게이트 (긴 렌더 전에 트리가 멀쩡한지 — 샤드 분할 검사 포함)
         run: bash simhub/verify/build-check.sh && bash simhub/verify/replay-check.sh
         env:
           TEAMRADIO56_STRICT: '1'
       - id: models
+        if: env.VOICE_ENGINE == 'kokoro'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: models
           key: kokoro-model-files-v1.0-7d5df8ec-bca610b8
       - name: 코코로 모델 (없으면 받기) + sha256 확인
+        if: env.VOICE_ENGINE == 'kokoro'
         run: bash .github/scripts/kokoro-models.sh models
-      - if: steps.models.outputs.cache-hit != 'true'
+      - if: env.VOICE_ENGINE == 'kokoro' && steps.models.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: models
           key: ${{ steps.models.outputs.cache-primary-key }}
+      - id: st-models
+        if: env.VOICE_ENGINE == 'supertonic3'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/supertonic-3
+          key: supertonic-3-724fb5ab
+      - name: Supertonic 3 모델 (없으면 고정 리비전 받기) + 목소리·라이선스 확인
+        if: env.VOICE_ENGINE == 'supertonic3'
+        run: bash .github/scripts/supertonic-models.sh models/supertonic-3
+      - if: env.VOICE_ENGINE == 'supertonic3' && steps.st-models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/supertonic-3
+          key: ${{ steps.st-models.outputs.cache-primary-key }}
 
   # 통문장·세그먼트 목록을 샤드 수로 나눠 병렬 렌더 (pregen_audio.py --shard K/N).
   # 한 샤드가 실패해도 나머지는 끝까지 — 'Re-run failed jobs'로 실패한 샤드만 다시 돌린다
@@ -109,20 +140,35 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: 무전 목소리 (voices.py — 기술자·요구 파일·엔진)
+        run: python3 -I voices.py env "$VOICE" "$PACK" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-gates
         with:
-          requirements: tools/requirements-pack.txt
+          requirements: ${{ env.REQ }}
       # 캐시 저장은 실패해도 prepare가 초록이고, 'Re-run failed jobs'는 prepare를 다시 돌리지
       # 않는다 — 캐시가 없으면 여기서 받는다 (kokoro-models.sh가 sha256 고정)
       - id: models
+        if: env.VOICE_ENGINE == 'kokoro'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: models
           key: kokoro-model-files-v1.0-7d5df8ec-bca610b8
-      - if: steps.models.outputs.cache-hit != 'true'
+      - if: env.VOICE_ENGINE == 'kokoro' && steps.models.outputs.cache-hit != 'true'
         run: echo "::warning::코코로 모델 캐시 없음 — 이 샤드에서 내려받는다"
       - name: 코코로 모델 (캐시 없으면 받기) + sha256 확인
+        if: env.VOICE_ENGINE == 'kokoro'
         run: bash .github/scripts/kokoro-models.sh models
+      - id: st-models
+        if: env.VOICE_ENGINE == 'supertonic3'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/supertonic-3
+          key: supertonic-3-724fb5ab
+      - if: env.VOICE_ENGINE == 'supertonic3' && steps.st-models.outputs.cache-hit != 'true'
+        run: echo "::warning::Supertonic 모델 캐시 없음 — 이 샤드에서 내려받는다"
+      - name: Supertonic 3 모델 (캐시 없으면 고정 리비전 받기)
+        if: env.VOICE_ENGINE == 'supertonic3'
+        run: bash .github/scripts/supertonic-models.sh models/supertonic-3
       - name: 렌더 (샤드 ${{ matrix.shard }}/${{ strategy.job-total }} — 통문장 → 문장 세그먼트)
         timeout-minutes: 220
         env:
@@ -130,9 +176,9 @@ jobs:
         run: |
           [ ! -e config.yaml ] || { echo "::error::config.yaml이 있으면 렌더 설정이 바뀝니다"; exit 1; }
           mkdir -p "$RUNNER_TEMP/logs"
-          python tools/pregen_audio.py --engine kokoro --shard "$SHARD" 2>&1 \
+          python tools/pregen_audio.py --voice "$VOICE" --shard "$SHARD" 2>&1 \
             | tee "$RUNNER_TEMP/logs/whole.log"
-          python tools/pregen_audio.py --engine kokoro --segments --tiers 1,2,3 \
+          python tools/pregen_audio.py --voice "$VOICE" --segments --tiers 1,2,3 \
             --shard "$SHARD" 2>&1 \
             | tee "$RUNNER_TEMP/logs/segments.log"
           # pack이 샤드가 다 모였는지 확인하는 표식 (팩 zip에는 안 들어간다)
@@ -156,16 +202,18 @@ jobs:
   pack:
     needs: render
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: 무전 목소리 (voices.py — 기술자·요구 파일·엔진)
+        run: python3 -I voices.py env "$VOICE" "$PACK" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-gates
         with:
-          requirements: tools/requirements-pack.txt
+          requirements: ${{ env.REQ }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: render-shard-*
@@ -194,10 +242,14 @@ jobs:
         run: |
           prev="$RUNNER_TEMP/prev-pack"
           mkdir -p "$prev"
-          parsed=$(python3 -I tools/pack_audio.py descriptor --print voice_lines/audio_pack.txt)
+          parsed=$(python3 -I tools/pack_audio.py descriptor --print "$DESC" --allow-empty)
           old_pack=$(sed -n 's/^PACK=//p' <<< "$parsed")
           old_tag=$(sed -n 's/^TAG=//p' <<< "$parsed")
           read -r -a assets <<< "$(sed -n 's/^ASSETS=//p' <<< "$parsed")"
+          if [ -z "$old_pack" ]; then
+            echo "::notice::$DESC 에 이전 팩이 없습니다 (이 목소리의 첫 팩) — 변경분 zip 없음"
+            exit 0
+          fi
           if [ "$old_pack" = "$PACK" ]; then
             echo "::notice::기술자가 이미 $PACK 입니다 — 변경분 zip 없음"
             exit 0
@@ -210,7 +262,7 @@ jobs:
               exit 0
             fi
           done
-          if ! python3 -I tools/pack_audio.py verify --dir "$prev" --descriptor voice_lines/audio_pack.txt --no-delta; then
+          if ! python3 -I tools/pack_audio.py verify --dir "$prev" --descriptor "$DESC" --no-delta; then
             echo "::warning::이전 팩 $old_pack zip이 기술자와 다릅니다 — 변경분 zip 없이 전체 팩만 냅니다"
             exit 0
           fi
@@ -220,17 +272,18 @@ jobs:
         env:
           PREV_DIR: ${{ steps.prev.outputs.dir }}
         run: |
-          python tools/pack_audio.py build --cache audio_cache --pack "$PACK" \
-            --out "dist/audio/$PACK" --descriptor voice_lines/audio_pack.txt --tag "audio-$PACK" \
+          python tools/pack_audio.py build --cache audio_cache --pack "$PACK" --voice "$VOICE" \
+            --out "dist/audio/$PACK" --descriptor "$DESC" --tag "audio-$PACK" \
             ${PREV_DIR:+--prev-dir "$PREV_DIR"}
-          cp voice_lines/audio_pack.txt "dist/audio/audio_pack.txt"
-          git diff -- voice_lines/audio_pack.txt
+          cp "$DESC" "dist/audio/$(basename "$DESC")"
+          git diff -- "$DESC"
       - name: 렌더 후 게이트 (실캐시 100% Resolve + 새 zip 기술자 대조 + 음성 팩 설치 흐름)
         run: bash simhub/verify/replay-check.sh
         env:
           TEAMRADIO56_STRICT: '1'
           TEAMRADIO56_REQUIRE_CACHE: '1'
           TEAMRADIO56_AUDIO_DIR: dist/audio/${{ inputs.pack }}
+          TEAMRADIO56_VOICE: ${{ env.VOICE }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: teamradio56-audio-${{ inputs.pack }}
@@ -289,6 +342,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: 무전 목소리 (voices.py — 기술자·요구 파일·엔진)
+        run: python3 -I voices.py env "$VOICE" "$PACK" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: teamradio56-audio-${{ inputs.pack }}

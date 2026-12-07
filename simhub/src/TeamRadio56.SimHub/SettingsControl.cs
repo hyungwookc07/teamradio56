@@ -319,7 +319,25 @@ namespace TeamRadio56.SimHub
         {
             StackPanel box = Section(root, L("sec_voice"));
 
-            // 목소리는 kokoro 음성 팩 하나뿐 — 고를 것은 출력 on/off뿐이다
+            // 무전 목소리 — 무전 언어도 이것으로 정해진다. 목소리마다 음성 팩이 따로 있어
+            // 바꾸면 [엔진 재시작] 뒤 그 목소리 팩으로 업데이트를 다시 확인한다
+            Row(box, L("row_radio_voice"), MakeCombo(PluginSettings.RadioVoiceChoices, S.RadioVoice, v =>
+            {
+                S.RadioVoice = v;
+                RebuildLater();   // AI 합성 음성 안내 줄을 고른 목소리에 맞게
+            }, Choice("voice_")), L("hint_radio_voice"));
+            // OpenRAIL-M(Supertonic) — 기계로 만든 음성임을 늘 보이게 밝힌다 (툴팁에 숨기지 않는다)
+            if (RadioVoices.Get(S.RadioVoice).Engine == "supertonic3")
+            {
+                box.Children.Add(new TextBlock
+                {
+                    Text = L("voice_ai_note"),
+                    Foreground = Dim,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 0, 0, 4),
+                });
+            }
+
             Row(box, L("row_voice_on"), MakeCheck(S.VoiceEnabled, v =>
             {
                 S.VoiceEnabled = v;
@@ -563,7 +581,8 @@ namespace TeamRadio56.SimHub
                 string cache = cacheDir == null
                     ? L("cache_unknown")
                     : string.Format(L("cache_count"), _plugin.BuiltinCacheCount);
-                SetText(_engineState, L("engine_builtin") + "\n" + cache + voiceLines,
+                SetText(_engineState, string.Format(L("engine_builtin"),
+                        Choice("voice_")(_plugin.EngineVoiceId ?? RadioVoices.DefaultId)) + "\n" + cache + voiceLines,
                     _plugin.BuiltinCacheCount > 0 && !voiceWarn ? Dim : Off);
                 // 캐시 폴더 경로는 ⓘ 툴팁으로 — "무전이 안 들린다" 진단의 첫 확인 지점이라
                 // 숨기지 않고 블록에 붙여 둔다 (긴 경로가 매초 화면을 차지하지 않게)

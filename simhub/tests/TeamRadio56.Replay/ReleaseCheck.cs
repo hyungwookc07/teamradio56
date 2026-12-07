@@ -21,6 +21,8 @@ namespace TeamRadio56.Replay
     /// --manifest를 주면 스크립트가 실제로 만든 폴더를 릴리스 서버처럼 내놓고, 사용자 PC의
     /// 업데이트 흐름(확인 → 플러그인 교체 → 음성 팩 설치, zip이 폴더에 있을 때)을 그대로 돌린다.
     /// --audio-dir은 audio_tag 릴리스(audio-&lt;pack&gt;)의 자산 폴더 — 팩 설치를 그 폴더에서 받는다.
+    /// --voice-dir(기본 voice_lines)의 다른 목소리 기술자(audio_pack_ko_m1.txt …)와 매니페스트의
+    /// audio_ko_m1_* 줄이 같은지도 본다 — 기술자에 줄이 없으면 매니페스트에도 그 목소리 줄이 없어야 한다.
     /// </summary>
     internal static class ReleaseCheck
     {
@@ -37,8 +39,10 @@ namespace TeamRadio56.Replay
             public AudioDelta Delta;
         }
 
-        public static int Run(string packPath, string pluginSource, string manifestPath, string audioDir = null)
+        public static int Run(string packPath, string pluginSource, string manifestPath, string audioDir = null,
+                              string voiceDir = null)
         {
+            _voiceDir = voiceDir ?? "voice_lines";
             string fullVersion = null;
             PackDescriptor pack = null;
             try
@@ -77,6 +81,52 @@ namespace TeamRadio56.Replay
 
         // release.ps1의 기술자 해석과 같은 규칙 — 어긋나면 스크립트가 먼저 거부하므로
         // 여기서는 커밋된 기술자가 그 규칙과 Core 파서를 둘 다 통과하는지 본다.
+        private static string _voiceDir = "voice_lines";
+
+        /// <summary>
+        /// 다른 목소리 기술자 — 파일이 없거나 줄이 없으면 null (그 목소리 팩을 아직 낸 적 없다).
+        /// </summary>
+        private static PackDescriptor VoiceDescriptor(TeamRadio56.Core.Logic.RadioVoiceInfo v)
+        {
+            string path = Path.Combine(_voiceDir, "audio_pack" + v.FolderSuffix + ".txt");
+            if (!File.Exists(path))
+                return null;
+            string text = File.ReadAllText(path, Encoding.UTF8);
+            bool any = text.TrimStart('\uFEFF').Split('\n')
+                .Any(l => l.Trim().Length > 0 && !l.Trim().StartsWith("#", StringComparison.Ordinal));
+            return any ? ParseDescriptor(text) : null;
+        }
+
+        /// <summary>매니페스트의 목소리별 줄 = voice_lines의 그 목소리 기술자 (없으면 줄도 없음).</summary>
+        private static void CheckVoicePacks(ReleaseManifest m)
+        {
+            foreach (TeamRadio56.Core.Logic.RadioVoiceInfo v in TeamRadio56.Core.Logic.RadioVoices.All)
+            {
+                if (v.FolderSuffix.Length == 0)
+                    continue;
+                PackDescriptor d;
+                try
+                {
+                    d = VoiceDescriptor(v);
+                }
+                catch (FormatException ex)
+                {
+                    Failures.Add(v.Id + " 기술자: " + ex.Message);
+                    continue;
+                }
+                ReleaseManifest view = m.ForVoice(v.Id);
+                if (d == null)
+                {
+                    Check(!view.HasAudioPack, v.Id + ": 기술자에 팩이 없으면 매니페스트에도 없음");
+                    continue;
+                }
+                Check(d.Tag == "audio-" + d.Pack, v.Id + ": tag는 audio-<pack> (" + d.Tag + ")");
+                Check(view.HasAudioPack, v.Id + ": 매니페스트에 " + ReleaseManifest.KeyPrefix(v) + "* 줄이 있음");
+                if (view.HasAudioPack)
+                    CheckPack(view, d);
+            }
+        }
+
         private static PackDescriptor ParseDescriptor(string text)
         {
             var d = new PackDescriptor();
@@ -288,6 +338,7 @@ namespace TeamRadio56.Replay
             Check(m.Version == v && m.Tag == "v" + v, "version/tag = 플러그인 버전");
             Check(m.PluginAsset == "teamradio56-plugin-" + v + ".zip", "plugin_asset 이름");
             CheckPack(m, p);
+            CheckVoicePacks(m);
             byte[] head = File.ReadAllBytes(manifestPath).Take(3).ToArray();
             Check(!(head.Length == 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF),
                   "매니페스트는 BOM 없는 UTF-8");

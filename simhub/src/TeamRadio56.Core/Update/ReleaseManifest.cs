@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using TeamRadio56.Core.Logic;
 
 namespace TeamRadio56.Core.Update
 {
@@ -36,6 +37,29 @@ namespace TeamRadio56.Core.Update
         }
     }
 
+    /// <summary>한 목소리의 음성 팩 (매니페스트 audio_* / audio_ko_m1_* 키).</summary>
+    public sealed class AudioPackEntry
+    {
+        public static readonly AudioPackEntry None =
+            new AudioPackEntry("", "", new AudioAsset[0], null, null);
+
+        public string Pack { get; }
+        public string Tag { get; }
+        public IReadOnlyList<AudioAsset> Assets { get; }
+        public AudioDelta Delta { get; }
+        public string DeltaError { get; }
+
+        public AudioPackEntry(string pack, string tag, IReadOnlyList<AudioAsset> assets,
+                              AudioDelta delta, string deltaError)
+        {
+            Pack = pack;
+            Tag = tag;
+            Assets = assets;
+            Delta = delta;
+            DeltaError = deltaError;
+        }
+    }
+
     /// <summary>
     /// 릴리스 매니페스트 (teamradio56-release.txt) — UTF-8 key=value 줄, '#' 주석,
     /// 모르는 키는 무시. GitHub API/JSON 없이 releases/latest/download 로 받는다.
@@ -50,19 +74,59 @@ namespace TeamRadio56.Core.Update
         public string Tag { get; private set; }
         public string PluginAsset { get; private set; }
         public string PluginSha256 { get; private set; }
-        public string AudioPack { get; private set; } = "";
-        public string AudioTag { get; private set; } = "";
-        public IReadOnlyList<AudioAsset> AudioAssets { get; private set; } = new AudioAsset[0];
         public string Notes { get; private set; } = "";
 
+        // 목소리별 음성 팩 — 영어(en-george)는 audio_* 키(예전 플러그인도 읽는다), 다른 목소리는
+        // audio_<꼬리>_* 키 (ko-m1 → audio_ko_m1_pack …, 꼬리 = RadioVoiceInfo.FolderSuffix).
+        // 예전 플러그인은 모르는 키를 무시한다.
+        private Dictionary<string, AudioPackEntry> _packs =
+            new Dictionary<string, AudioPackEntry>(StringComparer.Ordinal);
+        private AudioPackEntry _audio = AudioPackEntry.None;
+
+        /// <summary>아래 Audio* 값이 가리키는 목소리 (ForVoice로 고른다, 기본 en-george).</summary>
+        public string Voice { get; private set; } = RadioVoices.DefaultId;
+
+        public string AudioPack => _audio.Pack;
+        public string AudioTag => _audio.Tag;
+        public IReadOnlyList<AudioAsset> AudioAssets => _audio.Assets;
+
         /// <summary>변경분 음성 팩 (없거나 형식이 틀리면 null — 그때는 전체 팩을 받는다).</summary>
-        public AudioDelta AudioDelta { get; private set; }
+        public AudioDelta AudioDelta => _audio.Delta;
 
         /// <summary>
         /// audio_delta_* 키가 있는데 쓸 수 없는 이유 (없으면 null). 사용자 PC는 전체 팩으로 넘어가면 되니
         /// 매니페스트 전체를 거부하지 않는다 — 릴리스 검사(ReleaseCheck)가 이것으로 막는다.
         /// </summary>
-        public string AudioDeltaError { get; private set; }
+        public string AudioDeltaError => _audio.DeltaError;
+
+        /// <summary>
+        /// 같은 릴리스를 목소리 voiceId의 음성 팩으로 본다 — Audio* 값이 그 목소리 것이 된다
+        /// (매니페스트에 그 목소리 팩이 없으면 HasAudioPack false). 플러그인 값은 그대로.
+        /// </summary>
+        public ReleaseManifest ForVoice(string voiceId)
+        {
+            RadioVoiceInfo v = RadioVoices.Get(voiceId);
+            var copy = (ReleaseManifest)MemberwiseClone();
+            copy.Voice = v.Id;
+            AudioPackEntry entry;
+            copy._audio = _packs.TryGetValue(v.Id, out entry) ? entry : AudioPackEntry.None;
+            return copy;
+        }
+
+        /// <summary>이 매니페스트에 음성 팩이 있는 목소리 ID (RadioVoices 순서).</summary>
+        public IReadOnlyList<string> VoicesWithPack
+        {
+            get
+            {
+                var ids = new List<string>();
+                foreach (RadioVoiceInfo v in RadioVoices.All)
+                {
+                    if (_packs.ContainsKey(v.Id))
+                        ids.Add(v.Id);
+                }
+                return ids;
+            }
+        }
 
         public bool HasAudioPack => AudioPack.Length > 0;
 
@@ -143,79 +207,101 @@ namespace TeamRadio56.Core.Update
             kv.TryGetValue("notes", out string notes);
             m.Notes = notes ?? "";
 
-            kv.TryGetValue("audio_pack", out string pack);
-            if (!string.IsNullOrEmpty(pack))
+            foreach (RadioVoiceInfo v in RadioVoices.All)
             {
-                if (!IsSafeName(pack))
-                    throw Bad("audio_pack 이름이 잘못됨: " + pack);
-                m.AudioPack = pack;
-                m.AudioTag = SafeValue(kv, "audio_tag");
-                string[] names = SplitList(Required(kv, "audio_assets"));
-                string[] hashes = SplitList(Required(kv, "audio_sha256"));
-                if (names.Length == 0)
-                    throw Bad("audio_assets가 비었음");
-                if (hashes.Length != names.Length)
-                    throw Bad("audio_assets(" + names.Length + ")와 audio_sha256("
-                              + hashes.Length + ") 개수가 다름");
-                string[] sizes = null;
-                if (kv.TryGetValue("audio_size", out string sizeList) && sizeList.Length > 0)
-                {
-                    sizes = SplitList(sizeList);
-                    if (sizes.Length != names.Length)
-                        throw Bad("audio_size 개수가 audio_assets와 다름");
-                }
-                var assets = new List<AudioAsset>();
-                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                for (int i = 0; i < names.Length; i++)
-                {
-                    if (!IsSafeName(names[i])
-                        || !names[i].EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-                        throw Bad("audio_assets 이름이 잘못됨: " + names[i]);
-                    if (!seen.Add(names[i]))
-                        throw Bad("audio_assets 중복: " + names[i]);
-                    long size = -1;
-                    if (sizes != null
-                        && (!long.TryParse(sizes[i], NumberStyles.None,
-                                           CultureInfo.InvariantCulture, out size) || size <= 0))
-                        throw Bad("audio_size 값이 잘못됨: " + sizes[i]);
-                    assets.Add(new AudioAsset(names[i], Hash(hashes[i], "audio_sha256"), size));
-                }
-                m.AudioAssets = assets;
-                ParseDelta(m, kv, seen);
+                AudioPackEntry entry = ParseAudio(kv, KeyPrefix(v));
+                if (entry != null)
+                    m._packs[v.Id] = entry;
             }
+            m._audio = m._packs.TryGetValue(m.Voice, out AudioPackEntry en) ? en : AudioPackEntry.None;
             return m;
         }
 
-        /// <summary>변경분 키 — 틀리면 AudioDelta는 null, 사유는 AudioDeltaError (매니페스트는 그대로 쓴다).</summary>
-        private static void ParseDelta(ReleaseManifest m, Dictionary<string, string> kv, HashSet<string> assetNames)
+        /// <summary>목소리의 매니페스트 키 앞부분 — en-george "audio_", ko-m1 "audio_ko_m1_".</summary>
+        public static string KeyPrefix(RadioVoiceInfo voice)
         {
-            kv.TryGetValue("audio_delta_from", out string from);
-            kv.TryGetValue("audio_delta_asset", out string name);
-            kv.TryGetValue("audio_delta_sha256", out string sha);
-            kv.TryGetValue("audio_delta_size", out string sizeText);
+            return "audio" + voice.FolderSuffix + "_";
+        }
+
+        /// <summary>
+        /// 한 목소리의 음성 팩 키 (p = "audio_" / "audio_ko_m1_") — 팩 키가 없으면 null.
+        /// 팩·자산 키가 틀리면 매니페스트 전체를 거부한다 (릴리스 게이트가 미리 막는다).
+        /// </summary>
+        private static AudioPackEntry ParseAudio(Dictionary<string, string> kv, string p)
+        {
+            kv.TryGetValue(p + "pack", out string pack);
+            if (string.IsNullOrEmpty(pack))
+                return null;
+            if (!IsSafeName(pack))
+                throw Bad(p + "pack 이름이 잘못됨: " + pack);
+            string tag = SafeValue(kv, p + "tag");
+            string[] names = SplitList(Required(kv, p + "assets"));
+            string[] hashes = SplitList(Required(kv, p + "sha256"));
+            if (names.Length == 0)
+                throw Bad(p + "assets가 비었음");
+            if (hashes.Length != names.Length)
+                throw Bad(p + "assets(" + names.Length + ")와 " + p + "sha256("
+                          + hashes.Length + ") 개수가 다름");
+            string[] sizes = null;
+            if (kv.TryGetValue(p + "size", out string sizeList) && sizeList.Length > 0)
+            {
+                sizes = SplitList(sizeList);
+                if (sizes.Length != names.Length)
+                    throw Bad(p + "size 개수가 " + p + "assets와 다름");
+            }
+            var assets = new List<AudioAsset>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (!IsSafeName(names[i])
+                    || !names[i].EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    throw Bad(p + "assets 이름이 잘못됨: " + names[i]);
+                if (!seen.Add(names[i]))
+                    throw Bad(p + "assets 중복: " + names[i]);
+                long size = -1;
+                if (sizes != null
+                    && (!long.TryParse(sizes[i], NumberStyles.None,
+                                       CultureInfo.InvariantCulture, out size) || size <= 0))
+                    throw Bad(p + "size 값이 잘못됨: " + sizes[i]);
+                assets.Add(new AudioAsset(names[i], Hash(hashes[i], p + "sha256"), size));
+            }
+            string deltaError;
+            AudioDelta delta = ParseDelta(kv, p, pack, seen, out deltaError);
+            return new AudioPackEntry(pack, tag, assets, delta, deltaError);
+        }
+
+        /// <summary>변경분 키 — 틀리면 null, 사유는 deltaError (매니페스트는 그대로 쓴다).</summary>
+        private static AudioDelta ParseDelta(Dictionary<string, string> kv, string p, string pack,
+                                             HashSet<string> assetNames, out string deltaError)
+        {
+            deltaError = null;
+            kv.TryGetValue(p + "delta_from", out string from);
+            kv.TryGetValue(p + "delta_asset", out string name);
+            kv.TryGetValue(p + "delta_sha256", out string sha);
+            kv.TryGetValue(p + "delta_size", out string sizeText);
             if (string.IsNullOrEmpty(from) && string.IsNullOrEmpty(name)
                 && string.IsNullOrEmpty(sha) && string.IsNullOrEmpty(sizeText))
-                return;
+                return null;
             string why = null;
             long size = 0;
             if (string.IsNullOrEmpty(from) || string.IsNullOrEmpty(name)
                 || string.IsNullOrEmpty(sha) || string.IsNullOrEmpty(sizeText))
-                why = "audio_delta_from·asset·sha256·size 중 일부만 있음";
-            else if (!IsSafeName(from) || from == m.AudioPack)
-                why = "audio_delta_from 값이 잘못됨: " + from;
+                why = p + "delta_from·asset·sha256·size 중 일부만 있음";
+            else if (!IsSafeName(from) || from == pack)
+                why = p + "delta_from 값이 잘못됨: " + from;
             else if (!IsSafeName(name) || !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
                      || assetNames.Contains(name))
-                why = "audio_delta_asset 이름이 잘못됨: " + name;
+                why = p + "delta_asset 이름이 잘못됨: " + name;
             else if (!Sha256Util.IsHex64(sha))
-                why = "audio_delta_sha256는 64자리 16진수여야 한다: " + sha;
+                why = p + "delta_sha256는 64자리 16진수여야 한다: " + sha;
             else if (!long.TryParse(sizeText, NumberStyles.None, CultureInfo.InvariantCulture, out size) || size <= 0)
-                why = "audio_delta_size 값이 잘못됨: " + sizeText;
+                why = p + "delta_size 값이 잘못됨: " + sizeText;
             if (why != null)
             {
-                m.AudioDeltaError = why;
-                return;
+                deltaError = why;
+                return null;
             }
-            m.AudioDelta = new AudioDelta(from, new AudioAsset(name, sha.ToLowerInvariant(), size));
+            return new AudioDelta(from, new AudioAsset(name, sha.ToLowerInvariant(), size));
         }
 
         private static string Required(Dictionary<string, string> kv, string key)

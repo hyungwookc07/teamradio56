@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using TeamRadio56.Core.Diagnostics;
+using TeamRadio56.Core.Logic;
 
 namespace TeamRadio56.Core.Update
 {
@@ -87,6 +88,7 @@ namespace TeamRadio56.Core.Update
         private readonly string _currentVersion;
         private readonly string _pluginDir;
         private readonly Func<string> _cacheDir;
+        private readonly Func<string> _voiceId;
         private readonly object _gate = new object();
 
         private volatile UpdateState _state = UpdateState.Initial;
@@ -103,13 +105,18 @@ namespace TeamRadio56.Core.Update
         public event Action<DateTime> CheckAttempted;
 
         /// <param name="cacheDir">음성 팩을 설치할 오디오 캐시 폴더 — 작업 때마다 다시 구한다.</param>
+        /// <param name="voiceId">
+        /// 무전 목소리 (RadioVoices ID) — 확인 때마다 다시 구해 그 목소리의 음성 팩을 본다.
+        /// cacheDir도 같은 목소리의 폴더여야 한다. null이면 영어 기본 목소리.
+        /// </param>
         public UpdateController(UpdateService service, string currentVersion, string pluginDir,
-                                Func<string> cacheDir)
+                                Func<string> cacheDir, Func<string> voiceId = null)
         {
             _service = service ?? throw new ArgumentNullException(nameof(service));
             _currentVersion = currentVersion;
             _pluginDir = pluginDir;
             _cacheDir = cacheDir ?? (() => null);
+            _voiceId = voiceId ?? (() => null);
         }
 
         public UpdateState State => _state;
@@ -125,13 +132,13 @@ namespace TeamRadio56.Core.Update
                     ct.ThrowIfCancellationRequested();
                 try
                 {
-                    UpdateCheck check = _service.Check(_currentVersion, SafeCacheDir(), ct);
+                    UpdateCheck check = _service.Check(_currentVersion, SafeCacheDir(), SafeVoiceId(), ct);
                     Update(s => s.SetCheck(check, DateTime.UtcNow));
-                    FileLog.Info("업데이트 확인: 최신 {0} (현재 {1}) — 플러그인 {2}, 음성 팩 {3} (설치됨: {4})",
+                    FileLog.Info("업데이트 확인: 최신 {0} (현재 {1}) — 플러그인 {2}, 음성 팩 {3} (목소리 {4}, 설치됨: {5})",
                         check.Latest.Version, _currentVersion,
                         check.PluginUpdateAvailable ? "업데이트 있음" : "최신",
                         check.Latest.HasAudioPack ? check.Latest.AudioPack : "-",
-                        check.InstalledAudioPack ?? "없음");
+                        check.Latest.Voice, check.InstalledAudioPack ?? "없음");
                 }
                 finally
                 {
@@ -164,6 +171,11 @@ namespace TeamRadio56.Core.Update
             ReleaseManifest m = s0.Check.Latest;
             return Start(UpdateActivity.InstallingAudio, ct =>
             {
+                // 확인한 뒤 목소리를 바꿨으면 그 목소리 폴더에 이 팩을 풀면 안 된다 — 다시 확인부터
+                string voice = RadioVoices.Get(SafeVoiceId()).Id;
+                if (!string.Equals(voice, m.Voice, StringComparison.Ordinal))
+                    throw new UpdateException(UpdateErrorKind.VoiceChanged,
+                        "무전 목소리가 바뀌었습니다 (" + m.Voice + " → " + voice + ") — [업데이트 확인]을 다시 누르세요");
                 string cache = SafeCacheDir();
                 if (string.IsNullOrEmpty(cache))
                     throw new UpdateException(UpdateErrorKind.Io, "오디오 캐시 폴더를 정할 수 없음");
@@ -342,6 +354,19 @@ namespace TeamRadio56.Core.Update
                 _state = _state.With(change);
             if (notify)
                 RaiseChanged();
+        }
+
+        private string SafeVoiceId()
+        {
+            try
+            {
+                return _voiceId();
+            }
+            catch (Exception ex)
+            {
+                FileLog.Error("무전 목소리 확인 실패", ex);
+                return null;
+            }
         }
 
         private string SafeCacheDir()

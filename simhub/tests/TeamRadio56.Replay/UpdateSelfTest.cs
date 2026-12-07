@@ -42,6 +42,7 @@ namespace TeamRadio56.Replay
                 Section("음성 팩 표식·휴리스틱", Markers);
                 Section("음성 팩 설치", AudioInstall);
                 Section("음성 팩 변경분 설치", AudioDeltaInstall);
+                Section("목소리별 음성 팩 (en · ko-m1 · ko-f4)", VoicePacks);
                 Section("확인 주기", Schedule);
                 Section("업데이트 컨트롤러 (백그라운드 흐름)", Controller);
                 Section("HTTP 다운로더 (로컬 서버)", Http);
@@ -855,6 +856,96 @@ namespace TeamRadio56.Replay
         }
 
         // -- 확인 주기 ---------------------------------------------------------
+
+        private static void VoicePacks()
+        {
+            TimeSpan wait = TimeSpan.FromSeconds(10);
+            string ShaC = new string('c', 64);
+            string ko = "audio_ko_m1_pack=supertonic3-ko-m1-v001\naudio_ko_m1_tag=audio-supertonic3-ko-m1-v001\n"
+                + "audio_ko_m1_assets=m1a.zip,m1b.zip\naudio_ko_m1_sha256=" + ShaB + "," + ShaC + "\n"
+                + "audio_ko_m1_size=10,20\n";
+            ReleaseManifest m = ReleaseManifest.Parse(ManifestText(extra: ko));
+            Check(m.Voice == "en-george" && m.AudioPack == "kokoro-v015" && m.AudioTotalSize == 300,
+                  "기본 = 영어 팩 (audio_* 키 — 예전 플러그인과 같은 값)");
+            ReleaseManifest m1 = m.ForVoice("ko-m1");
+            Check(m1.Voice == "ko-m1" && m1.AudioPack == "supertonic3-ko-m1-v001"
+                  && m1.AudioTag == "audio-supertonic3-ko-m1-v001" && m1.AudioAssets.Count == 2
+                  && m1.AudioAssets[1].Name == "m1b.zip" && m1.AudioAssets[1].Sha256 == ShaC
+                  && m1.AudioTotalSize == 30, "ko-m1 → audio_ko_m1_* 팩");
+            Check(m1.Version == m.Version && m1.PluginAsset == m.PluginAsset && m1.PluginSha256 == m.PluginSha256,
+                  "ForVoice: 플러그인 값은 그대로");
+            Check(m.AudioPack == "kokoro-v015", "ForVoice: 원본 매니페스트는 그대로");
+            ReleaseManifest f4 = m.ForVoice("ko-f4");
+            Check(!f4.HasAudioPack && f4.AudioAssets.Count == 0 && f4.AudioDelta == null,
+                  "매니페스트에 없는 목소리 → 팩 없음 (영어 팩을 대신 주지 않는다)");
+            Check(m.ForVoice("??").Voice == "en-george" && m.ForVoice(null).AudioPack == "kokoro-v015",
+                  "모르는 목소리 → 영어");
+            Check(string.Join(",", m.VoicesWithPack) == "en-george,ko-m1", "팩이 있는 목소리 목록");
+            ReleaseManifest onlyKo = ReleaseManifest.Parse(ManifestText(audio: "", extra: ko));
+            Check(!onlyKo.HasAudioPack && onlyKo.ForVoice("ko-m1").HasAudioPack,
+                  "영어 팩 없이 한국어 팩만 있는 릴리스");
+
+            // 변경분은 목소리별 — 영어 변경분이 한국어 팩에 새지 않는다
+            string enDelta = "audio_delta_from=kokoro-v014\naudio_delta_asset=en-d.zip\n"
+                + "audio_delta_sha256=" + ShaC + "\naudio_delta_size=5\n";
+            string koDelta = "audio_ko_m1_delta_from=supertonic3-ko-m1-v000\naudio_ko_m1_delta_asset=m1-d.zip\n"
+                + "audio_ko_m1_delta_sha256=" + ShaA + "\naudio_ko_m1_delta_size=3\n";
+            ReleaseManifest d = ReleaseManifest.Parse(ManifestText(extra: enDelta + ko + koDelta));
+            Check(d.AudioDelta != null && d.AudioDelta.Asset.Name == "en-d.zip", "영어 변경분");
+            ReleaseManifest dk = d.ForVoice("ko-m1");
+            Check(dk.AudioDelta != null && dk.AudioDelta.From == "supertonic3-ko-m1-v000"
+                  && dk.AudioDelta.Asset.Name == "m1-d.zip" && dk.AudioDownloadSize("supertonic3-ko-m1-v000") == 3
+                  && dk.AudioDownloadSize("kokoro-v014") == 30, "ko-m1 변경분은 ko-m1 이전 팩에만");
+            ReleaseManifest dkBad = ReleaseManifest.Parse(ManifestText(extra: ko
+                + "audio_ko_m1_delta_from=supertonic3-ko-m1-v000\n")).ForVoice("ko-m1");
+            Check(dkBad.AudioDelta == null && dkBad.AudioDeltaError != null
+                  && dkBad.AudioDeltaError.StartsWith("audio_ko_m1_delta_", StringComparison.Ordinal),
+                  "ko 변경분 키가 일부만 → 그 목소리 사유, 전체 팩으로");
+
+            Throws(UpdateErrorKind.BadManifest, () => ReleaseManifest.Parse(ManifestText(extra:
+                "audio_ko_m1_pack=x\naudio_ko_m1_tag=t\naudio_ko_m1_assets=a.zip\n")),
+                "ko 팩 sha256 없음 → 거부");
+            Throws(UpdateErrorKind.BadManifest, () => ReleaseManifest.Parse(ManifestText(extra:
+                "audio_ko_f4_pack=../x\n")), "ko 팩 ID 경로 문자 → 거부");
+
+            // 컨트롤러 — 확인은 그때의 목소리 팩으로, 확인 뒤 목소리를 바꾸면 설치 거부
+            byte[] enPack = ZipBytes(("en.wav", B("EN")));
+            byte[] koPack = ZipBytes(("ko.wav", B("KO")));
+            string manifest = "format=1\nversion=0.16.0\ntag=v0.16.0\n"
+                + "plugin_asset=teamradio56-plugin-0.16.0.zip\nplugin_sha256=" + ShaA + "\n"
+                + "audio_pack=kokoro-v016\naudio_tag=v0.16.0\naudio_assets=en.zip\n"
+                + "audio_sha256=" + Sha256Util.OfBytes(enPack) + "\naudio_size=" + enPack.Length + "\n"
+                + "audio_ko_m1_pack=supertonic3-ko-m1-v001\naudio_ko_m1_tag=audio-supertonic3-ko-m1-v001\n"
+                + "audio_ko_m1_assets=ko.zip\naudio_ko_m1_sha256=" + Sha256Util.OfBytes(koPack)
+                + "\naudio_ko_m1_size=" + koPack.Length + "\n";
+            var dl = new FakeDownloader();
+            dl.Files[Base + "/latest/download/teamradio56-release.txt"] = B(manifest);
+            dl.Files[Base + "/download/v0.16.0/en.zip"] = enPack;
+            dl.Files[Base + "/download/audio-supertonic3-ko-m1-v001/ko.zip"] = koPack;
+            string enCache = NewDir("voice-en"), koCache = enCache + "_ko_m1";
+            string voice = "ko-m1";
+            var ctl = new UpdateController(new UpdateService(dl, Base), "0.16.0", PluginDir(),
+                () => voice == "en-george" ? enCache : koCache, () => voice);
+            Check(ctl.StartCheck() && ctl.Wait(wait) && ctl.State.Check.Latest.Voice == "ko-m1"
+                  && ctl.State.Check.Latest.AudioPack == "supertonic3-ko-m1-v001"
+                  && ctl.State.Check.AudioUpdateAvailable && ctl.State.CanInstallAudio,
+                  "ko-m1로 확인 → 한국어 팩 업데이트 가능");
+            voice = "en-george";
+            Check(ctl.StartInstallAudio() && ctl.Wait(wait)
+                  && ctl.State.ErrorKind == UpdateErrorKind.VoiceChanged
+                  && !File.Exists(Path.Combine(enCache, "ko.wav")) && !Directory.Exists(koCache),
+                  "확인 뒤 목소리 변경 → 설치 거부 (영어 폴더에 한국어 팩을 풀지 않는다)");
+            voice = "ko-m1";
+            Check(ctl.StartCheck() && ctl.Wait(wait) && ctl.StartInstallAudio() && ctl.Wait(wait)
+                  && ctl.State.ErrorKind == null && ctl.State.AudioInstalledPack == "supertonic3-ko-m1-v001",
+                  "다시 확인 → 한국어 팩 설치");
+            Check(Text(Path.Combine(koCache, "ko.wav")) == "KO"
+                  && AudioPack.Installed(koCache) == "supertonic3-ko-m1-v001"
+                  && AudioPack.Installed(enCache) == null, "한국어 팩은 목소리 폴더에만");
+            voice = "en-george";
+            Check(ctl.StartCheck() && ctl.Wait(wait) && ctl.State.Check.Latest.AudioPack == "kokoro-v016"
+                  && ctl.State.Check.AudioUpdateAvailable, "영어로 돌아오면 영어 팩을 본다 (한국어 팩 설치와 무관)");
+        }
 
         private static void Schedule()
         {

@@ -67,8 +67,9 @@ def _ulaw_encode(s: int) -> int:
 
 
 def segment_file_name(sentence: str, tone: str, voice: str = "bm_george") -> str:
-    """통문장과 같은 kokoro 키(tts._cache_path)에 세그먼트 접미사만 다르다."""
-    h = hashlib.md5(f"kokoro|{voice}|{tone}|{sentence}".encode("utf-8")).hexdigest()[:20]
+    """통문장과 같은 클립 키(voices.clip_key, tts._cache_path)에 세그먼트 접미사만 다르다."""
+    from voices import clip_key
+    h = hashlib.md5(clip_key(voice, tone, sentence).encode("utf-8")).hexdigest()[:20]
     return h + SEG_SUFFIX
 
 

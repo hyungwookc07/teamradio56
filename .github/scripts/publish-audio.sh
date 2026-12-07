@@ -12,6 +12,9 @@
 #
 # env: PACK SHA BRANCH RUN_URL GH_TOKEN REPO   — 작업 폴더에 dist/audio (pack 잡 아티팩트),
 #      dist/audio-scan/av-scan.txt (scan 잡 아티팩트)
+#      DESC (선택, 기본 voice_lines/audio_pack.txt) — 목소리의 기술자 (voices.py env가 준다. 한국어는
+#      voice_lines/audio_pack_ko_m1.txt …, 아티팩트의 새 기술자는 dist/audio/<같은 파일 이름>)
+#      VOICE_ENGINE (선택) — supertonic3이면 릴리스 설명에 AI 합성 음성·모델 라이선스를 밝힌다
 set -euo pipefail
 
 # commit뿐 아니라 push 거부 뒤 rebase도 커미터가 필요하다 (러너엔 전역 git 설정이 없다)
@@ -24,8 +27,8 @@ export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
 SUMMARY=${GITHUB_STEP_SUMMARY:-/dev/null}
 TAG="audio-$PACK"
 SRC="dist/audio/$PACK"
-NEWDESC="dist/audio/audio_pack.txt"
-DESC=voice_lines/audio_pack.txt
+DESC=${DESC:-voice_lines/audio_pack.txt}
+NEWDESC="dist/audio/$(basename "$DESC")"
 AV=dist/audio-scan/av-scan.txt
 export REPO
 # shellcheck source=release-lib.sh
@@ -77,6 +80,14 @@ cat > "$notes" <<NOTES
 - 소스 커밋: $SHA
 - 게시 전 Microsoft Defender 검사: zip과 그 안의 파일 위협 없음 (엔진 $(_av_kv engine_version "$AV"), 서명 $(_av_kv antivirus_signature_version "$AV"), 서명 갱신 $(_av_kv signature_updated "$AV"))
 NOTES
+if [ "${VOICE_ENGINE:-}" = supertonic3 ]; then
+    cat >> "$notes" <<'NOTES'
+
+이 팩의 무전은 기계로 만든 AI 합성 음성입니다 — Supertone의 Supertonic 3(Hugging Face Supertone/supertonic-3,
+리비전 724fb5ab)로 미리 렌더했습니다. 모델 라이선스는 BigScience OpenRAIL-M이며, 그 사용 제한(Attachment A —
+사칭·허위 정보·괴롭힘 등 금지, 기계 생성임을 밝힐 것)이 이 음성에도 적용됩니다. 모델은 배포하지 않습니다.
+NOTES
+fi
 # --draft를 직접 주면 gh는 업로드 실패 때 초안을 치우지 않는다 — 트랩을 먼저 건다
 stage=upload
 cleanup() {
@@ -87,7 +98,7 @@ cleanup() {
             ;;
         commit)
             echo "::error::기술자 커밋·push 전에 멈춤 — 초안 $TAG 는 남겨 둡니다 (자산 업로드 완료, 사용자에겐 안 보임)."
-            echo "::error::손으로 마무리: (1) 아티팩트 teamradio56-audio-$PACK 의 audio_pack.txt를 $BRANCH 의 $DESC 로 커밋·push (2) gh release edit $TAG --repo $REPO --draft=false --prerelease --latest=false"
+            echo "::error::손으로 마무리: (1) 아티팩트 teamradio56-audio-$PACK 의 $(basename "$DESC")를 $BRANCH 의 $DESC 로 커밋·push (2) gh release edit $TAG --repo $REPO --draft=false --prerelease --latest=false"
             echo "::error::또는 push를 막은 원인을 풀고 publish 잡만 다시 실행 (초안은 지우고 다시 올립니다)"
             ;;
     esac

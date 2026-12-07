@@ -120,22 +120,29 @@ def asset_names() -> tuple:
     return tuple(ASSET_NAMES)
 
 
-def expected_names(tiers=(1, 2, 3), voice: str = "bm_george") -> set:
-    """런타임이 팩에서 찾는 파일 전체 — 통문장 _rfx + 문장 세그먼트 + 조립 자산."""
+def expected_names(tiers=(1, 2, 3), voice_id: str = "en-george") -> set:
+    """런타임이 팩에서 찾는 파일 전체 — 통문장 _rfx + 문장 세그먼트 + 조립 자산.
+    voice_id는 무전 목소리 (voices.py) — 그 언어의 멘트를 그 목소리의 클립 키로."""
     _repo_imports()
     import radiofx
+    import voices
     from messages import set_language
     from radio_assemble import ASSET_NAMES, segment_file_name
     from tts import _cache_path
     from voice import PhrasePool, iter_pregen_sentences, iter_pregen_texts, lines_file
 
-    set_language("en")
-    names = set()
-    for tone, text in set(iter_pregen_texts(PhrasePool(lines_file("en")))):
-        raw = os.path.basename(_cache_path("", f"kokoro|{voice}|{tone}|{text}", ext="wav"))
-        names.add(os.path.splitext(raw)[0] + f"_rfx{radiofx.VERSION}.wav")
-    for tone, s in set(iter_pregen_sentences(tuple(tiers))):
-        names.add(segment_file_name(s, tone, voice))
+    v = voices.get(voice_id)
+    set_language(v.lang)
+    try:
+        names = set()
+        for tone, text in set(iter_pregen_texts(PhrasePool(lines_file(v.lang)))):
+            raw = os.path.basename(_cache_path("", voices.clip_key(v.key_voice, tone, text),
+                                               ext="wav"))
+            names.add(os.path.splitext(raw)[0] + f"_rfx{radiofx.VERSION}.wav")
+        for tone, s in set(iter_pregen_sentences(tuple(tiers))):
+            names.add(segment_file_name(s, tone, v.key_voice))
+    finally:
+        set_language("en")
     names.update(ASSET_NAMES)
     return names
 
@@ -284,8 +291,9 @@ def _read_text(path: str) -> str:
     return text[1:] if text.startswith("﻿") else text
 
 
-def parse_descriptor(text: str) -> dict:
-    """release.ps1·ReleaseCheck와 같은 규칙."""
+def parse_descriptor(text: str, allow_empty: bool = False) -> dict:
+    """release.ps1·ReleaseCheck와 같은 규칙. allow_empty면 줄이 하나도 없는 기술자(아직 팩을 낸 적
+    없는 목소리 — 주석만)를 pack=""로 받는다 (pack/tag/asset 중 일부만 있으면 그래도 거부)."""
     d = {"pack": "", "tag": "", "assets": [], "delta": None}
     seen = set()
     for raw in text.lstrip("﻿").split("\n"):
@@ -335,6 +343,8 @@ def parse_descriptor(text: str) -> dict:
             d["delta"] = (base, name, sha, int(size))
         else:
             raise PackError(f"audio_pack.txt에 모르는 키: {key}")
+    if allow_empty and not d["pack"] and not d["tag"] and not d["assets"] and d["delta"] is None:
+        return d
     if not is_safe_name(d["pack"]):
         raise PackError(f"pack이 비었거나 잘못됨: {d['pack']!r}")
     if not is_safe_name(d["tag"]):
@@ -352,7 +362,7 @@ def parse_descriptor(text: str) -> dict:
 def rewrite_descriptor(text: str, pack: str, tag: str, assets, delta=None) -> str:
     """pack/tag/asset/delta 줄만 바꾸고 주석·빈 줄은 그대로 둔다 (asset 묶음은 첫 asset 자리,
     delta 줄은 그 바로 뒤 — 옛 delta 줄은 지운다. delta가 None이면 delta 줄 없음)."""
-    parse_descriptor(text)  # 모르는 키 등은 여기서 거부
+    parse_descriptor(text, allow_empty=True)  # 모르는 키 등은 여기서 거부 (첫 팩은 줄이 없다)
     out = []
     placed = False
     for raw in text.lstrip("﻿").replace("\r\n", "\n").split("\n"):
@@ -372,6 +382,18 @@ def rewrite_descriptor(text: str, pack: str, tag: str, assets, delta=None) -> st
             continue
         else:
             out.append(raw)
+    # 첫 팩 — 주석만 있는 기술자(새 목소리)에는 줄을 끝에 붙인다
+    keys = {line.split("=", 1)[0].strip() for line in out if "=" in line and not line.lstrip().startswith("#")}
+    while out and out[-1].strip() == "":
+        out.pop()
+    if "pack" not in keys:
+        out.append(f"pack={pack}")
+    if "tag" not in keys:
+        out.append(f"tag={tag}")
+    if not placed:
+        out.extend(f"asset={n},{s},{z}" for n, s, z in assets)
+        if delta is not None:
+            out.append("delta={},{},{},{}".format(*delta))
     result = "\n".join(out)
     if not result.endswith("\n"):
         result += "\n"
@@ -633,6 +655,14 @@ def selftest() -> int:
         raises(lambda: parse_descriptor(base_desc + "delta=d.zip," + ok_sha + ",1\n"), "delta 칸 수")
         raises(lambda: parse_descriptor(base_desc + "delta=p0,d.wav," + ok_sha + ",1\n"), "delta zip 아님")
         check(parse_descriptor(base_desc)["delta"] is None, "delta 줄 없음 = 없음")
+        # 새 목소리 — 주석만 있는 기술자: allow_empty로만 읽히고, 첫 빌드가 줄을 붙인다
+        empty_desc = "# 한국어 남성 음성 팩 기술자\n# 첫 팩은 audio-pack이 채운다\n"
+        raises(lambda: parse_descriptor(empty_desc), "빈 기술자 (allow_empty 없이)")
+        check(parse_descriptor(empty_desc, allow_empty=True)["pack"] == "", "빈 기술자 → pack 빈 값")
+        raises(lambda: parse_descriptor("pack=p1\n", allow_empty=True), "pack만 있는 기술자는 allow_empty여도 거부")
+        first = rewrite_descriptor(empty_desc, "p1", "audio-p1", assets)
+        check(first.startswith(empty_desc) and parse_descriptor(first)["pack"] == "p1"
+              and len(parse_descriptor(first)["assets"]) == len(assets), "빈 기술자 첫 빌드 → 주석 뒤에 줄을 붙인다")
 
         # 변경분 zip이 틀린 경우 — 없음, sha 다름, 팩에 없는 항목
         def delta_variant(label, members=None, fix=None):
@@ -697,6 +727,7 @@ def main(argv=None) -> int:
     b.add_argument("--out", required=True)
     b.add_argument("--max-bytes", type=int, default=MAX_BYTES)
     b.add_argument("--tiers", default="1,2,3")
+    b.add_argument("--voice", default="en-george", help="무전 목소리 ID (voices.py)")
     b.add_argument("--descriptor", default=None)
     b.add_argument("--tag", default=None)
     b.add_argument("--prev-dir", default=None,
@@ -711,10 +742,13 @@ def main(argv=None) -> int:
 
     e = sub.add_parser("expected")
     e.add_argument("--tiers", default="1,2,3")
+    e.add_argument("--voice", default="en-george", help="무전 목소리 ID (voices.py)")
     e.add_argument("--out", required=True)
 
     d = sub.add_parser("descriptor")
     d.add_argument("--print", dest="path", required=True, metavar="FILE")
+    d.add_argument("--allow-empty", action="store_true",
+                   help="아직 팩을 낸 적 없는 목소리의 기술자(주석만)면 PACK= 빈 값")
 
     nx = sub.add_parser("next-id")
     nx.add_argument("pack")
@@ -727,7 +761,7 @@ def main(argv=None) -> int:
         if args.cmd == "selftest":
             return selftest()
         if args.cmd == "descriptor":
-            desc = parse_descriptor(_read_text(args.path))
+            desc = parse_descriptor(_read_text(args.path), allow_empty=args.allow_empty)
             print(f"PACK={desc['pack']}")
             print(f"TAG={desc['tag']}")
             print("ASSETS=" + " ".join(f"{n}:{s}:{z}" for n, s, z in desc["assets"]))
@@ -747,7 +781,7 @@ def main(argv=None) -> int:
             print("✅ 음성 팩 zip 확인 통과")
             return 0
         if args.cmd == "expected":
-            names = expected_names(_tiers(args.tiers))
+            names = expected_names(_tiers(args.tiers), args.voice)
             with open(args.out, "w", encoding="utf-8", newline="\n") as f:
                 f.write("\n".join(sorted(names)) + "\n")
             print(f"팩 파일 이름 {len(names)}개 → {args.out} (집합 sha256 {name_set_sha(names)})",
@@ -761,10 +795,13 @@ def main(argv=None) -> int:
         if args.prev_dir is not None and args.descriptor is None:
             raise PackError("--prev-dir는 --descriptor(이전 팩 기술자)와 함께 준다")
         old = _read_text(args.descriptor) if args.descriptor else None
-        old_desc = parse_descriptor(old) if old is not None else None  # 렌더 결과를 쓰기 전에 거부
+        # 렌더 결과를 쓰기 전에 거부 — 첫 팩(새 목소리)이면 줄이 없는 기술자
+        old_desc = parse_descriptor(old, allow_empty=True) if old is not None else None
+        if args.prev_dir is not None and not old_desc["pack"]:
+            raise PackError("--prev-dir: 기술자에 이전 팩이 없습니다 (첫 팩은 변경분 없이)")
         # 이전 팩 zip을 먼저 확인한다 — 이름 집합만 쓰지만, 기술자와 다른 zip이면 변경분이 틀린다
         prev_names = zip_entries(args.prev_dir, old_desc["assets"]) if args.prev_dir else None
-        names = expected_names(_tiers(args.tiers))
+        names = expected_names(_tiers(args.tiers), args.voice)
         assets = build_pack(args.cache, args.pack, args.out, names, args.max_bytes, asset_names())
         for n, s, z in assets:
             print(f"asset={n},{s},{z}")

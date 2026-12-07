@@ -26,6 +26,9 @@ using VoiceRoute = TeamRadio56.Core.Logic.VoiceRoute;
 using PregenSentences = TeamRadio56.Core.Logic.PregenSentences;
 using PhraseLines = TeamRadio56.Core.Logic.PhraseLines;
 using RadioVoice = TeamRadio56.Core.Logic.RadioVoice;
+using RadioVoiceInfo = TeamRadio56.Core.Logic.RadioVoiceInfo;
+using RadioVoices = TeamRadio56.Core.Logic.RadioVoices;
+using Messages = TeamRadio56.Core.Logic.Messages;
 using RecentCall = TeamRadio56.Core.Logic.RecentCall;
 using SpeakResult = TeamRadio56.Core.Logic.SpeakResult;
 using OverlayState = TeamRadio56.Core.Logic.OverlayState;
@@ -184,6 +187,32 @@ namespace TeamRadio56.SimHub
                 // 재시작을 "새 연결"로 오인하지 않게
                 _wasConnected = _reader.Connected;
             }
+            RecheckForVoice();
+        }
+
+        /// <summary>
+        /// 무전 목소리를 바꿔 엔진을 다시 띄웠으면 그 목소리의 음성 팩으로 업데이트를 다시 확인한다 —
+        /// [음성 팩 업데이트]가 새 목소리 팩을 가리키게 (자동 확인을 끈 사용자는 [업데이트 확인]으로).
+        /// </summary>
+        private void RecheckForVoice()
+        {
+            UpdateController u = _updater;
+            PluginSettings s = Settings;
+            if (u == null || s == null || !s.CheckUpdates)
+                return;
+            UpdateState st = u.State;
+            string voice = CurrentVoice().Id;
+            if (st.Busy || (st.Check != null && st.Check.Latest.Voice == voice))
+                return;
+            FileLog.Info("무전 목소리 {0} — 그 목소리의 음성 팩으로 업데이트를 다시 확인합니다", voice);
+            u.StartCheck();
+        }
+
+        /// <summary>설정의 무전 목소리 (모르는 값이면 영어 기본).</summary>
+        public RadioVoiceInfo CurrentVoice()
+        {
+            PluginSettings s = Settings;
+            return RadioVoices.Get(s != null ? s.RadioVoice : null);
         }
 
         /// <summary>
@@ -214,6 +243,9 @@ namespace TeamRadio56.SimHub
 
         /// <summary>음성 팩(오디오 캐시) 진단 — 설정 화면 엔진 섹션에 표시.</summary>
         public string BuiltinCacheDir { get; private set; }
+
+        /// <summary>지금 엔진의 무전 목소리 (RadioVoices ID) — 엔진을 만들 때 정해진다.</summary>
+        public string EngineVoiceId { get; private set; }
         public int BuiltinCacheCount { get; private set; }
 
         // 지금 엔진이 시작할 때 읽은 설정의 지문 (InitBuiltin) — 엔진이 없으면 null
@@ -245,10 +277,10 @@ namespace TeamRadio56.SimHub
         private static string EngineInputs(PluginSettings s)
         {
             return string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "{0:0.###}|{1}|{2:0.###}|{3:0.###}|{4}|{5}|{6}|{7}|{8}|{9}",
+                "{0:0.###}|{1}|{2:0.###}|{3:0.###}|{4}|{5}|{6}|{7}|{8}|{9}|{10}",
                 s.CooldownScale, s.RequireRealtime, s.AlongsideMeters, s.StartSpotterSeconds,
                 s.SideInvert, s.TrafficRaceOnly, s.LapTimeEveryLap, s.StatusEveryLaps,
-                s.AudioCacheDir ?? "", s.SpotterCalls);
+                s.AudioCacheDir ?? "", s.SpotterCalls, RadioVoices.Get(s.RadioVoice).Id);
         }
 
         // -- IWPFSettingsV2 --------------------------------------------------
@@ -354,7 +386,8 @@ namespace TeamRadio56.SimHub
                     return;
                 }
                 var service = new UpdateService(new HttpDownloader { UserAgent = "teamradio56/" + Version });
-                _updater = new UpdateController(service, Version, dir, UpdateCacheDir);
+                _updater = new UpdateController(service, Version, dir, UpdateCacheDir,
+                                                () => CurrentVoice().Id);
                 _updater.CheckAttempted += at =>
                 {
                     PluginSettings s = Settings;
@@ -367,7 +400,7 @@ namespace TeamRadio56.SimHub
                 // 음성 팩이 없으면 [음성 팩 업데이트]가 확인 결과를 기다리지 않게 하루 주기와 무관하게 확인
                 string cacheDir = UpdateCacheDir();
                 bool packMissing = !VoicePolicy.PackUsable(
-                    VoicePolicy.KokoroPackState(cacheDir, new VoiceCache(cacheDir)));
+                    VoicePolicy.KokoroPackState(cacheDir, new VoiceCache(cacheDir, CurrentVoice().KeyVoice)));
                 bool due = UpdateService.IsCheckDue(Settings.LastUpdateCheck, DateTime.UtcNow);
                 if (Settings.CheckUpdates && (due || packMissing))
                 {
@@ -422,11 +455,16 @@ namespace TeamRadio56.SimHub
 
         /// <summary>
         /// 음성 팩(오디오 캐시) 폴더 결정 — 엔진과 업데이터가 같은 함수를 써야 업데이터가
-        /// 엔진이 찾는 곳에 설치한다. 명시 설정이 최우선, 비어 있거나 없으면 자동 탐색,
-        /// 그래도 없으면 DLL 옆 audio_cache ([음성 팩 업데이트]가 만든다).
+        /// 엔진이 찾는 곳에 설치한다. 영어 팩: 명시 설정이 최우선, 비어 있거나 없으면 자동 탐색,
+        /// 그래도 없으면 DLL 옆 audio_cache ([음성 팩 업데이트]가 만든다). 한국어 목소리 팩은
+        /// 영어 팩 자리 옆에 목소리 꼬리를 붙인 폴더 (명시 설정 + "_ko_m1", 아니면 DLL 옆
+        /// audio_cache_ko_m1) — 목소리를 바꿔도 받아 둔 다른 목소리 팩은 그대로 남는다.
         /// </summary>
         private string ResolveCacheDir(bool forEngine)
         {
+            RadioVoiceInfo voice = CurrentVoice();
+            if (voice.FolderSuffix.Length > 0)
+                return VoiceCacheDir(voice);
             PluginSettings settings = Settings;
             if (settings != null && !string.IsNullOrEmpty(settings.AudioCacheDir))
             {
@@ -441,6 +479,23 @@ namespace TeamRadio56.SimHub
                 return found;
             string dllDir = PluginDirectory();
             return dllDir != null ? System.IO.Path.Combine(dllDir, "audio_cache") : null;
+        }
+
+        /// <summary>영어가 아닌 목소리의 팩 폴더 — 명시 설정 폴더 옆, 아니면 DLL 옆 audio_cache + 꼬리.</summary>
+        private string VoiceCacheDir(RadioVoiceInfo voice)
+        {
+            PluginSettings settings = Settings;
+            string baseDir = settings != null && !string.IsNullOrEmpty(settings.AudioCacheDir)
+                ? settings.AudioCacheDir.TrimEnd('\\', '/')
+                : null;
+            if (string.IsNullOrEmpty(baseDir))
+            {
+                string dllDir = PluginDirectory();
+                if (dllDir == null)
+                    return null;
+                baseDir = System.IO.Path.Combine(dllDir, "audio_cache");
+            }
+            return baseDir + voice.FolderSuffix;
         }
 
         public void DataUpdate(PluginManager pluginManager, ref GameData data)
@@ -487,6 +542,10 @@ namespace TeamRadio56.SimHub
         {
             // 이 엔진이 읽는 설정 — 설정 화면의 "설정이 바뀌었습니다" 안내 기준 (EngineSettingsPending)
             _engineInputs = EngineInputs(Settings);
+            // 무전 언어는 목소리가 정한다 — 분석기·멘트 풀(PhrasePool)을 만들기 전에
+            RadioVoiceInfo voice = CurrentVoice();
+            Messages.SetLanguage(voice.Lang);
+            EngineVoiceId = voice.Id;
             var cfg = new EngineSettings
             {
                 CooldownScale = Settings.CooldownScale,
@@ -533,7 +592,7 @@ namespace TeamRadio56.SimHub
             _installedPack = installed;
             BuiltinCacheDir = cacheDir;
             BuiltinCacheCount = cacheFiles;
-            FileLog.Info("내장(C#) 엔진 — 분석기 9종, 영어 무전. 음성 팩 폴더: {0}",
+            FileLog.Info("내장(C#) 엔진 — 분석기 9종, 무전 목소리 " + voice.Id + " (" + voice.Lang + "). 음성 팩 폴더: {0}",
                 !exists ? (cacheDir ?? "?") + " (없음)"
                         : cacheDir + " (팩 " + (installed ?? "표식 없음") + ", 무전 효과본 " + cacheFiles
                           + "개, 문장 세그먼트 " + segFiles + "개, 조립 자산 "
@@ -570,16 +629,17 @@ namespace TeamRadio56.SimHub
         }
 
         /// <summary>
-        /// kokoro 음성 팩으로 말하는 발화기를 만든다 — 팩 상태는 엔진 시작 때 한 번 정한다.
+        /// 고른 목소리의 음성 팩으로 말하는 발화기를 만든다 — 팩 상태는 엔진 시작 때 한 번 정한다.
         /// 팩이 없어도 만든다: 모든 콜이 무음(자막·최근 무전만)으로 기록된다. 쓸 수 없는
         /// 팩(none/incomplete)이면 폴더에 남은 클립도 재생하지 않는다 (VoicePolicy.CreateRoute).
         /// </summary>
         private RadioVoice CreateRadio(out AudioSink player, out string packState)
         {
             string cacheDir = ResolveCacheDir(true);
-            VoiceRoute route = VoicePolicy.CreateRoute(cacheDir, out packState);
+            RadioVoiceInfo voice = CurrentVoice();
+            VoiceRoute route = VoicePolicy.CreateRoute(cacheDir, voice.KeyVoice, out packState);
             string note = VoicePolicy.PackNote(packState);
-            FileLog.Info("목소리: kokoro 음성 팩 (상태 " + packState
+            FileLog.Info("목소리: " + voice.Id + " 음성 팩 (" + voice.Engine + " " + voice.Name + ", 상태 " + packState
                          + (note != null ? " — " + note : "")
                          + (route.PackUsable ? "" : ", 이번 세션 무음") + ")");
             player = new AudioSink();
@@ -719,8 +779,8 @@ namespace TeamRadio56.SimHub
                     return;
                 }
             }
-            // 모든 팩(v015 포함)에 통문장으로 들어 있는 멘트 풀 문구 (pit_call 첫 줄)
-            string chosen = VoicePolicy.ProbeText() ?? "Box box, box box.";
+            // 모든 팩(v015 포함)에 통문장으로 들어 있는 멘트 풀 문구 (그 목소리 언어의 pit_call 첫 줄)
+            string chosen = VoicePolicy.ProbeText(radio.Route.Cache.Voice) ?? "Box box, box box.";
             bool usable = VoicePolicy.PackUsable(packState);
             RadioVoice r = radio;
             AudioSink owned = transient;

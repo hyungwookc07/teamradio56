@@ -645,6 +645,31 @@ audio_check true "$FULL_DESC"
 [ "$RC" = 1 ] && has '없거나 초안' && has 'draft=false' && [ ! -s "$W/gho" ]
 expect "기술자가 가리키는 초안 → 새 ID로 렌더하지 않고 실패 (공개 방법 안내)"
 
+# 한국어 목소리 (NO_RENDER — release 워크플로의 한국어 팩 확인) — 렌더하지 않는다: 아직 없으면 알림,
+# 멘트 집합이 다르면 경고, 망가진 상태(릴리스 없음·tag 형식)는 그대로 실패
+ko_check() {       # <PUBLISH> <기술자>
+    : > "$W/gho"
+    rm -rf "$W/dl"
+    RC=0
+    env PUBLISH="$1" VOICE=ko-m1 NO_RENDER=true GITHUB_SHA=$SHA GITHUB_OUTPUT="$W/gho" GITHUB_STEP_SUMMARY="$W/sum" \
+        GH_TOKEN=fake-read bash "$SCRIPTS/check-audio-release.sh" "$REPO" "$2" "$W/dl" > "$W/out" 2>&1 || RC=$?
+}
+reset_state
+printf '# 한국어 남성 음성 팩 기술자 — 아직 없음\n' > "$W/ko-empty.txt"
+ko_check true "$W/ko-empty.txt"
+need false "" && pfiles false && has '::notice::' && has 'voice=ko-m1'
+expect "한국어 팩: 기술자에 줄 없음 → 알림만 (렌더·실패 없음, 매니페스트에 줄 없음)"
+ko_check true "$V015_DESC"
+[ "$RC" = 1 ] && has 'audio-test-v015 이어야'
+expect "한국어 팩: tag가 audio-<pack>이 아님 → 실패 (새 팩 렌더로 넘기지 않음)"
+ko_check true "$FULL_DESC"
+[ "$RC" = 1 ] && has '없거나 초안' && [ ! -s "$W/gho" ]
+expect "한국어 팩: 기술자가 가리키는 릴리스가 없음 → 실패"
+mk_release audio-test-v016 false true "$W/pack-short/teamradio56_test_v016_1of1.zip"
+ko_check true "$SHORT_DESC"
+need false test-v016 && pfiles true && has '::warning::' && has 'voice=ko-m1' && ! has '렌더·게시하고'
+expect "한국어 팩: 멘트 집합이 다름 → 게시 실행도 렌더하지 않고 경고 (지금 팩 그대로)"
+
 # Defender 검사 보고서 (scan-defender.ps1 형식 — 형식 계약은 아래 -SampleReport 검사가 본다)
 #   av_head — 깨끗한 검사의 머리 줄
 #   av_audio_lines <zip...> — audio_file=<이름>,<sha256>,<크기>
@@ -765,6 +790,29 @@ publish_audio
 [ "$RC" = 0 ] && [ "$(git -C "$O" rev-parse main)" = "$pushed" ] \
     && called '^release delete audio-test-v016' && [ "$(rel_field audio-test-v016 .draft)" = false ]
 expect "재실행: main에 같은 기술자가 있으면 커밋 없이 공개만"
+
+# 한국어 목소리 팩 — DESC(voices.py env)의 기술자만 커밋하고 영어 기술자는 그대로, 릴리스 본문에
+# AI 합성 음성·모델 라이선스(OpenRAIL-M)를 밝힌다 (VOICE_ENGINE=supertonic3)
+reset_state
+pa_origin
+cp "$W/ko-empty.txt" "$W/seed/voice_lines/audio_pack_ko_m1.txt"
+git -C "$W/seed" add -A
+git -C "$W/seed" -c user.name=t -c user.email=t@t.invalid commit -qm ko
+git -C "$W/seed" push -q origin HEAD:refs/heads/main
+PSHA=$(git -C "$W/seed" rev-parse HEAD)
+pa_work
+mv "$WK/dist/audio/audio_pack.txt" "$WK/dist/audio/audio_pack_ko_m1.txt"
+RC=0
+(cd "$WK" && env PACK=test-v016 SHA="$PSHA" BRANCH=main RUN_URL=https://run.invalid/1 REPO=$REPO GH_TOKEN=fake-write \
+    DESC=voice_lines/audio_pack_ko_m1.txt VOICE_ENGINE=supertonic3 \
+    GITHUB_STEP_SUMMARY="$W/sum" bash "$SCRIPTS/publish-audio.sh") > "$W/out" 2>&1 || RC=$?
+[ "$RC" = 0 ] && git -C "$O" show main:voice_lines/audio_pack_ko_m1.txt | cmp -s - "$FULL_DESC" \
+    && main_desc_is "$V015_DESC" \
+    && git -C "$O" diff --name-only main~1 main | grep -qx voice_lines/audio_pack_ko_m1.txt \
+    && [ "$(git -C "$O" diff --name-only main~1 main | wc -l)" = 1 ] \
+    && rel_field audio-test-v016 .body | grep -q 'AI 합성 음성' \
+    && rel_field audio-test-v016 .body | grep -q 'OpenRAIL-M'
+expect "한국어 팩 게시: 그 목소리 기술자만 커밋 (영어 기술자 그대로), 본문에 AI 합성 음성·OpenRAIL-M"
 
 reset_state
 pa_origin

@@ -16,6 +16,7 @@ namespace TeamRadio56.Core.Update
         Io,                 // 그 밖의 디스크 오류 (잠긴 파일 등)
         Cancelled,
         RollbackFailed,     // DLL 교체 실패 후 되돌리기도 실패 — 플러그인 폴더가 섞인 상태, 수동 복구 필요
+        VoiceChanged,       // 확인한 뒤 무전 목소리를 바꿨다 — 그 목소리 팩으로 다시 확인해야 한다
     }
 
     public sealed class UpdateException : Exception

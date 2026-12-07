@@ -9,10 +9,10 @@ using TeamRadio56.Core.Logic;
 namespace TeamRadio56.Replay
 {
     /// <summary>
-    /// tools/coverage_fuzz.py eval --lang en의 C# 미러 — 같은 케이스(JSONL)를 Core의 순수
+    /// tools/coverage_fuzz.py eval의 C# 미러 — 같은 케이스(JSONL)를 Core의 순수
     /// 조립 함수에 넣고, 가상 음성 팩(기대 파일명 집합) 위의 VoiceRoute.Plan으로 판정해
     /// 파이썬과 바이트 단위로 같은 TSV를 쓴다 (파이썬 전용 kind는 건너뛴다).
-    /// 플러그인 무전은 영어 고정이라 en만 (ko 퍼즈는 파이썬 단독).
+    /// 언어는 러너의 --lang (en은 kokoro bm_george 팩, ko는 supertonic3 M1 팩 — 파이썬과 같다).
     /// </summary>
     public static class Fuzz
     {
@@ -72,22 +72,23 @@ namespace TeamRadio56.Replay
                     n++;
                 }
             }
-            Console.WriteLine($"평가 {n}건 (en, {sw.Elapsed.TotalSeconds:F1}초) → {outPath}");
+            Console.WriteLine($"평가 {n}건 ({Messages.Lang}, {sw.Elapsed.TotalSeconds:F1}초) → {outPath}");
             return 0;
         }
 
         /// <summary>배포 팩이 담는 파일명 전체 — 통문장 _rfx + 문장 세그먼트 + 조립 자산.</summary>
         private static VoiceRoute VirtualPack()
         {
+            string voice = RadioVoices.Get(Messages.IsKo ? "ko-m1" : "en-george").KeyVoice;
             var names = new HashSet<string>(StringComparer.Ordinal);
             foreach (KeyValuePair<string, string> item in PregenTexts.Enumerate(new PhrasePool()))
-                names.Add(VoiceCache.WholeFxFileName(item.Value, item.Key));
+                names.Add(VoiceCache.WholeFxFileName(item.Value, item.Key, voice));
             foreach (KeyValuePair<string, string> item
                      in PregenSentences.Enumerate(PregenSentences.PackMaxTier))
-                names.Add(VoiceCache.SegmentFileName(item.Value, item.Key));
+                names.Add(VoiceCache.SegmentFileName(item.Value, item.Key, voice));
             foreach (string asset in RadioAssembler.AssetNames)
                 names.Add(asset);
-            var cache = new VoiceCache("pack", fileExists: p => names.Contains(Path.GetFileName(p)));
+            var cache = new VoiceCache("pack", voice, p => names.Contains(Path.GetFileName(p)));
             return new VoiceRoute(cache);
         }
 
@@ -160,10 +161,10 @@ namespace TeamRadio56.Replay
                     if (!VoiceRenderer.PoolCall(ev, out key, out slots))
                         return new[] { "none" };
                     string[] lines = pool.Lines(key, "casual");
-                    int line = Int(a, "line");
-                    if (line >= lines.Length)
+                    if (lines.Length == 0)
                         return new[] { "none" };
-                    return Voice("casual", PhrasePool.Format(lines[line], slots));
+                    // 케이스는 en 풀의 줄 수로 만든다 — 줄이 더 적은 언어(ko)는 돌려 쓴다
+                    return Voice("casual", PhrasePool.Format(lines[Int(a, "line") % lines.Length], slots));
                 }
                 case "pool":
                 {
@@ -174,10 +175,9 @@ namespace TeamRadio56.Replay
                         return new[] { "none" };
                     string tone = Str(a, "tone");
                     string[] lines = pool.LinesFor(key, tone, slots);
-                    int line = Int(a, "line");
-                    if (line >= lines.Length)
+                    if (lines.Length == 0)
                         return new[] { "none" };
-                    return Voice(tone, PhrasePool.Format(lines[line], slots));
+                    return Voice(tone, PhrasePool.Format(lines[Int(a, "line") % lines.Length], slots));
                 }
                 // 억제 판단은 분석기의 순수 함수가 한다 (하네스는 임계 미만 = NONE만 가른다) —
                 // 한쪽 엔진에서만 규칙이 빠지면 파이썬 ↔ C# TSV 불일치로 드러난다

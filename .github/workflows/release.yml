@@ -42,7 +42,8 @@ defaults:
 jobs:
   preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # 영어 팩과 한국어 목소리 팩(있으면)을 공개 주소에서 받아 대조한다
+    timeout-minutes: 25
     permissions:
       contents: read
     outputs:
@@ -80,6 +81,20 @@ jobs:
           PUBLISH: ${{ steps.ver.outputs.publish }}
           BRANCH: main
         run: bash .github/scripts/check-audio-release.sh "$REPO" voice_lines/audio_pack.txt "$RUNNER_TEMP/audio"
+      # 한국어 목소리 팩 — 매니페스트가 가리킬 audio-<pack> 릴리스가 정말 있고 기술자와 같은지만 본다. 새 팩은
+      # 렌더하지 않는다 (audio-pack 단독 실행 voice=ko-m1|ko-f4) — 멘트 집합이 바뀌었으면 경고, 팩이 없으면 알림
+      - name: 한국어 음성 팩 확인 (있으면 — 존재·크기·sha256, 멘트 집합은 경고만)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ steps.ver.outputs.publish }}
+          BRANCH: main
+          NO_RENDER: 'true'
+        run: |
+          for v in $(python3 -I voices.py list); do
+            [ "$v" != en-george ] || continue
+            desc=$(python3 -I voices.py env "$v" | sed -n 's/^DESC=//p')
+            VOICE=$v bash .github/scripts/check-audio-release.sh "$REPO" "$desc" "$RUNNER_TEMP/audio-$v"
+          done
       # build 잡이 Defender로 검사할 지금 음성 팩 — 위 단계가 공개 주소에서 받아 기술자 sha256과 맞춘 zip
       # 그대로 (새 팩을 렌더하는 실행은 audio 잡의 아티팩트를 검사한다). 보존 30일 = Re-run failed jobs 기한
       - if: steps.audio.outputs.pack_files == 'true'
@@ -93,7 +108,8 @@ jobs:
 
   gates:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # 리플레이 대조가 en·ko 두 언어
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:

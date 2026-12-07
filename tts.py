@@ -31,6 +31,7 @@ import urllib.request
 from typing import Callable, Optional
 
 from events import Event, EventBus, EventType, Priority
+from voices import clip_key
 
 log = logging.getLogger("tts")
 
@@ -191,7 +192,7 @@ class KokoroEngine(TTSEngine):
 
     def synth(self, text: str, tone: str = "casual") -> Optional[str]:
         path = _cache_path(self.cache_dir,
-                           f"kokoro|{self.voice}|{tone}|{text}", ext="wav")
+                           clip_key(self.voice, tone, text), ext="wav")
         if os.path.exists(path):
             return path
         rendered = self.render(text, tone)
@@ -281,6 +282,111 @@ class KokoroEngine(TTSEngine):
         return path
 
 
+class SupertonicEngine(TTSEngine):
+    """
+    Supertonic 3 — 한국어 음성 팩 사전 생성 엔진 (Supertone, 모델 라이선스 OpenRAIL-M:
+    사용 제한 준수·AI 합성 음성임을 밝힘, 출력물에 권리 주장 없음). 플러그인·단독 앱은
+    합성하지 않고 이 엔진이 만든 팩 클립만 재생한다.
+
+    렌더 설정 (바꾸면 voices.py의 엔진 이름을 바꿔 옛 클립과 섞이지 않게):
+      - 품질 TOTAL_STEPS=16 (패키지 기본 8 — 발음이 또렷해진다)
+      - 문장마다 시드 SEED로 시작 잡음을 고정, 잡음 폭 NOISE_TEMP=0.7 — 같은 문장은 다시
+        렌더해도 같은 소리, 문장마다 톤(높낮이)이 덜 흔들린다
+      - 톤별 속도 urgent 1.15 · casual 1.0 (kokoro와 같다)
+      - 합성 입력은 speech_ko.speech_text_ko (숫자·영문을 읽을 글자로) — 키·자막은 원문
+    모델 파일(약 390MB)은 패키지가 고정한 Hugging Face 리비전으로 model_dir에 받는다
+    (사전 생성 도구만).
+    """
+
+    MODEL = "supertonic-3"
+    ENGINE = "supertonic3"          # 클립 키의 엔진 이름 (voices.py)
+    TOTAL_STEPS = 16
+    SEED = 1234
+    NOISE_TEMP = 0.7
+    TONE_SPEED = {"casual": 1.0, "urgent": 1.15}
+
+    def __init__(self, cache_dir: str, voice: str = "M1", model_dir: Optional[str] = None):
+        self.cache_dir = cache_dir
+        self.voice = voice
+        self.key_voice = f"{self.ENGINE}|{voice}"
+        self.model_dir = model_dir
+        self._tts = None
+        self._style = None
+        self._unavailable = False
+        os.makedirs(cache_dir, exist_ok=True)
+
+    def synth(self, text: str, tone: str = "casual") -> Optional[str]:
+        path = _cache_path(self.cache_dir, clip_key(self.key_voice, tone, text), ext="wav")
+        if os.path.exists(path):
+            return path
+        rendered = self.render(text, tone)
+        if rendered is None:
+            return None
+        try:
+            import soundfile as sf
+            samples, sr = rendered
+            sf.write(path, samples, sr)
+            return path
+        except Exception as e:
+            log.warning("Supertonic 저장 실패: %s", e)
+            try:
+                if os.path.exists(path):
+                    os.remove(path)
+            except OSError:
+                pass
+            return None
+
+    def render(self, text: str, tone: str = "casual", speed_mult: float = 1.0):
+        """합성만 (파일 I/O 없음) → (samples, sr). 모델이 없거나 실패하면 None."""
+        tts = self._load()
+        if tts is None:
+            return None
+        try:
+            import numpy as np
+            import supertonic.core as core
+            from speech_ko import speech_text_ko
+            speed = self.TONE_SPEED.get(tone, 1.0) * speed_mult
+            rng = np.random.default_rng(self.SEED)
+            temp = self.NOISE_TEMP
+
+            def seeded_randn(*shape):
+                # supertonic.core.sample_noisy_latent가 부르는 np.random.randn 대신 — 이 호출 동안만
+                return rng.standard_normal(shape) * temp
+
+            original = core.np.random.randn
+            core.np.random.randn = seeded_randn
+            try:
+                wav, _ = tts.synthesize(speech_text_ko(text), voice_style=self._style, lang="ko",
+                                        speed=speed, total_steps=self.TOTAL_STEPS)
+            finally:
+                core.np.random.randn = original
+            return np.asarray(wav, dtype=np.float32).reshape(-1), tts.sample_rate
+        except Exception as e:
+            log.warning("Supertonic 합성 실패: %s (%s)", e, text)
+            return None
+
+    def _load(self):
+        if self._tts is not None:
+            return self._tts
+        if self._unavailable:
+            return None
+        try:
+            from supertonic import TTS
+        except ImportError:
+            self._unavailable = True
+            log.warning("supertonic 미설치 — pip install -r tools/requirements-pack-ko.txt")
+            return None
+        try:
+            self._tts = TTS(model=self.MODEL, model_dir=self.model_dir)
+            self._style = self._tts.get_voice_style(self.voice)
+            return self._tts
+        except Exception as e:
+            self._unavailable = True
+            self._tts = None
+            log.warning("Supertonic 초기화 실패: %s", e)
+            return None
+
+
 class KokoroPackEngine(TTSEngine):
     """
     배포 kokoro 팩 전용 (캐시만, 합성 없음): 통문장 _rfx 클립 → 문장 세그먼트
@@ -330,7 +436,7 @@ class KokoroPackEngine(TTSEngine):
 
     def synth(self, text: str, tone: str = "casual") -> Optional[str]:
         raw = _cache_path(self.cache_dir,
-                          f"kokoro|{self.voice}|{tone}|{text}", ext="wav")
+                          clip_key(self.voice, tone, text), ext="wav")
         kind, found = kokoro_plan(self.cache_dir, self.voice, tone, text)
         if kind == "fx":
             return found
@@ -447,10 +553,12 @@ def read_marker(text: str) -> Optional[str]:
     return None
 
 
-def probe_text() -> Optional[str]:
-    """팩 확인용 문장 — en 멘트 풀 pit_call/casual 첫 줄 (모든 팩에 통문장으로 있다)."""
+def probe_text(voice: str = "bm_george") -> Optional[str]:
+    """팩 확인용 문장 — 그 목소리 언어의 멘트 풀 pit_call/casual 첫 줄 (모든 팩에 통문장으로
+    있다). C# VoicePolicy.ProbeText."""
     from voice import PhrasePool, lines_file
-    lines = PhrasePool(lines_file("en")).lines("pit_call", "casual")
+    from voices import lang_of
+    lines = PhrasePool(lines_file(lang_of(voice))).lines("pit_call", "casual")
     return lines[0] if lines else None
 
 
@@ -483,10 +591,10 @@ def _probe_clip_exists(cache_dir: str, voice: str, probe: Optional[str]) -> bool
     """확인용 통문장이 캐시에 있는가 (_rfx3 또는 원본)."""
     import radiofx
     if probe is None:
-        probe = probe_text()
+        probe = probe_text(voice)
     if not probe:
         return False
-    raw = _cache_path(cache_dir, f"kokoro|{voice}|casual|{probe}", ext="wav")
+    raw = _cache_path(cache_dir, clip_key(voice, "casual", probe), ext="wav")
     rfx = os.path.splitext(raw)[0] + f"_rfx{radiofx.VERSION}.wav"
     return os.path.isfile(rfx) or os.path.isfile(raw)
 
@@ -523,7 +631,7 @@ def kokoro_plan(cache_dir: str, voice: str, tone: str, text: str,
     (None, 처음 빠진 문장 또는 None). 파일 확인만 한다 (exists로 가상 팩 대조)."""
     import radio_assemble
     import radiofx
-    raw = _cache_path(cache_dir, f"kokoro|{voice}|{tone}|{text}", ext="wav")
+    raw = _cache_path(cache_dir, clip_key(voice, tone, text), ext="wav")
     rfx = os.path.splitext(raw)[0] + f"_rfx{radiofx.VERSION}.wav"
     if exists(rfx):
         return "fx", rfx
@@ -647,7 +755,7 @@ def _count_pack_missing(cache_dir: str, voice: str) -> tuple[int, int]:
     from voice import PACK_TIERS, PhrasePool, iter_pregen_sentences, iter_pregen_texts, lines_file
     whole = 0
     for tone, text in set(iter_pregen_texts(PhrasePool(lines_file("en")))):
-        raw = _cache_path(cache_dir, f"kokoro|{voice}|{tone}|{text}", ext="wav")
+        raw = _cache_path(cache_dir, clip_key(voice, tone, text), ext="wav")
         rfx = os.path.splitext(raw)[0] + f"_rfx{radiofx.VERSION}.wav"
         if not (os.path.isfile(rfx) or os.path.isfile(raw)):
             whole += 1

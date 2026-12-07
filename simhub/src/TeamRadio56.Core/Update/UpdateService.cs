@@ -99,7 +99,13 @@ namespace TeamRadio56.Core.Update
 
         public UpdateCheck Check(string currentVersion, string cacheDir, CancellationToken ct)
         {
-            ReleaseManifest m = FetchLatest(ct);
+            return Check(currentVersion, cacheDir, null, ct);
+        }
+
+        /// <summary>확인 — 음성 팩은 목소리 voiceId의 팩으로 본다 (null이면 영어 기본 목소리).</summary>
+        public UpdateCheck Check(string currentVersion, string cacheDir, string voiceId, CancellationToken ct)
+        {
+            ReleaseManifest m = FetchLatest(ct).ForVoice(voiceId);
             string installed = null;
             try
             {

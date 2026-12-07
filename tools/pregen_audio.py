@@ -5,7 +5,11 @@
 저장한다. 런타임과 같은 캐시 키(md5)를 쓰므로 실전에서는 파일 재생만 한다.
 kokoro는 build_pregen_engine으로 항상 kokoro 렌더 (팩/edge로 건너뛰지 않음).
 
---segments: 문장 단위 세그먼트 패스 (en, kokoro 전용). 숫자 슬롯이 많은 멘트를
+--voice ID: 무전 목소리 (voices.py) — 언어·엔진·클립 키를 함께 정한다. en-george는
+--engine kokoro와 같고, ko-m1·ko-f4는 한국어 멘트를 Supertonic 3로 (tools/requirements-pack-ko.txt,
+모델은 --model-dir, 기본 models/supertonic-3 — 없으면 고정 리비전을 받는다).
+
+--segments: 문장 단위 세그먼트 패스 (kokoro·supertonic). 숫자 슬롯이 많은 멘트를
 문장별 클립({md5}_seg1.wav)으로 만들어 두면 런타임이 이어 붙여 재생한다
 (radio_assemble.py / RadioAssembler.cs). 끝나면 조립 자산 4개(_seg1_*.wav)도 쓴다.
 
@@ -21,6 +25,7 @@ kokoro는 build_pregen_engine으로 항상 kokoro 렌더 (팩/edge로 건너뛰�
 사용법: python tools/pregen_audio.py [--config config.yaml] [--engine kokoro]
         python tools/pregen_audio.py --segments [--tiers 1,2,3]
         python tools/pregen_audio.py --engine kokoro [--segments ...] --shard 2/6
+        python tools/pregen_audio.py --voice ko-m1 [--segments ...] [--shard 2/6] [--model-dir DIR]
         python tools/pregen_audio.py --ab "Gap behind 6.3 seconds. Closing 1.3 a lap." --tone casual --ab-out ab
 """
 
@@ -45,8 +50,10 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import voices                                                 # noqa: E402
 from config import load_config                                # noqa: E402
-from tts import KokoroEngine, build_pregen_engine             # noqa: E402
+from tts import (KokoroEngine, RadioFXEngine, SupertonicEngine,  # noqa: E402
+                 build_pregen_engine)
 from voice import (PhrasePool, iter_pregen_sentences,         # noqa: E402
                    iter_pregen_texts, lines_file)
 
@@ -69,6 +76,16 @@ def _take_shard(items: list, shard) -> list:
     return items[k - 1::n]
 
 
+def _supertonic(cfg, cache_dir: str):
+    """세그먼트/통문장 렌더용 Supertonic (--voice ko-*). 모델을 못 불러오면 None."""
+    engine = SupertonicEngine(cache_dir, cfg.get("tts.supertonic_voice", "M1"),
+                              cfg.get("tts.supertonic_model_dir", None))
+    if engine._load() is None:
+        print("❌ supertonic을 불러올 수 없음 — pip install -r tools/requirements-pack-ko.txt")
+        return None
+    return engine
+
+
 def _whole_pass(cfg, dry_run: bool, shard=None) -> int:
     # 멘트 언어에 맞는 슬롯/풀로 열거 (en/ko)
     from messages import set_language
@@ -85,7 +102,13 @@ def _whole_pass(cfg, dry_run: bool, shard=None) -> int:
             print(f"  [{tone}] {t}")
         return 0
 
-    engine = build_pregen_engine(cfg)
+    if cfg.get("tts.engine") == "supertonic":
+        inner = _supertonic(cfg, cfg.get("tts.cache_dir", "audio_cache"))
+        if inner is None:
+            return 1
+        engine = RadioFXEngine(inner, noise=cfg.get("tts.radio_noise", 0.004))
+    else:
+        engine = build_pregen_engine(cfg)
     ok = skip = fail = 0
     t0 = time.time()
     for i, (tone, text) in enumerate(texts, 1):
@@ -148,11 +171,13 @@ def _segment_pass(cfg, tiers: tuple, dry_run: bool,
     import radiofx
     from radio_assemble import segment_file_name
 
-    # 세그먼트 팩은 영어 전용 (ko는 edge 합성)
+    # 세그먼트는 팩 목소리의 언어로 열거 (kokoro en · supertonic ko)
     from messages import set_language
-    set_language("en")
+    supertonic = cfg.get("tts.engine") == "supertonic"
+    set_language("ko" if supertonic else "en")
     cache_dir = cfg.get("tts.cache_dir", "audio_cache")
-    voice = cfg.get("tts.kokoro_voice", "bm_george")
+    voice = (f"{SupertonicEngine.ENGINE}|{cfg.get('tts.supertonic_voice', 'M1')}" if supertonic
+             else cfg.get("tts.kokoro_voice", "bm_george"))
     noise = cfg.get("tts.radio_noise", 0.004)
 
     # 단계별로 나눠 집계 — 앞 단계에 이미 있는 문장은 뒤 단계에서 뺀다
@@ -185,7 +210,7 @@ def _segment_pass(cfg, tiers: tuple, dry_run: bool,
             dst = os.path.join(cache_dir, segment_file_name(s, tone, voice))
             if not os.path.exists(dst):
                 if kokoro is None:
-                    kokoro = _kokoro(cfg, cache_dir)
+                    kokoro = _supertonic(cfg, cache_dir) if supertonic else _kokoro(cfg, cache_dir)
                     if kokoro is None:
                         return 1
                 gain = _render_segment(kokoro, s, tone, dst, noise)
@@ -277,7 +302,11 @@ def main() -> int:
     parser.add_argument("--config", default="config.yaml")
     parser.add_argument("--engine", choices=("edge", "elevenlabs", "kokoro"),
                         help="config.yaml의 tts.engine을 이 실행에서만 덮어씀 "
-                             "(배포용 캐시는 --engine kokoro)")
+                             "(배포용 캐시는 --engine kokoro 또는 --voice)")
+    parser.add_argument("--voice", choices=tuple(voices.BY_ID), default=None,
+                        help="무전 목소리 팩 (voices.py) — 언어·엔진·클립 키를 함께 정한다")
+    parser.add_argument("--model-dir", default="models/supertonic-3",
+                        help="--voice ko-*의 Supertonic 모델 폴더 (없으면 받는다)")
     parser.add_argument("--dry-run", action="store_true", help="합성 없이 대상 텍스트만 출력")
     parser.add_argument("--segments", action="store_true",
                         help="문장 세그먼트 패스 (en, kokoro) + 조립 자산")
@@ -294,9 +323,24 @@ def main() -> int:
     shard = _parse_shard(args.shard) if args.shard else None
 
     cfg = load_config(args.config)
+    if args.engine and args.voice:
+        raise SystemExit("--engine과 --voice는 함께 쓰지 않는다 (--voice가 엔진을 정한다)")
     if args.engine:
         cfg._data.setdefault("tts", {})["engine"] = args.engine
         print(f"TTS 엔진 덮어씀: {args.engine}")
+    if args.voice:
+        v = voices.get(args.voice)
+        tts_cfg = cfg._data.setdefault("tts", {})
+        cfg._data.setdefault("voice", {})["language"] = v.lang
+        if v.engine == "kokoro":
+            tts_cfg.update({"engine": "kokoro", "kokoro_voice": v.name})
+        else:
+            tts_cfg.update({"engine": "supertonic", "supertonic_voice": v.name,
+                            "supertonic_model_dir": args.model_dir})
+        tts_cfg["radio_fx"] = True
+        print(f"무전 목소리: {v.id} ({v.lang}, {v.engine} {v.name})")
+    if args.ab is not None and cfg.get("tts.engine") == "supertonic":
+        raise SystemExit("--ab는 kokoro 전용")
 
     if args.ab is not None:
         return _ab(cfg, args.ab, args.tone, args.ab_out)
