@@ -347,13 +347,16 @@ GitHub이 그 커밋에 만든다, `notes`가 변경 사항, 같은 태그가 �
 
 **Nightshift 테스트 빌드**: 정식 릴리스 전에 PC(git·GitHub 로그인 없음)에서 받아 보는 빌드.
 Actions → release → Run workflow에서 브랜치를 고르고 **`test_build`를 켠다** (`dry_run`은 켠 채로 —
-끄면 preflight가 거부한다). 아무 브랜치여도 되고 게시된 최신과 버전을 비교하지 않는다. dry run과 같은
+끄면 preflight가 거부한다). 워크플로 실행 권한이 없으면(push만 되는 자동화) **`release-test/`로 시작하는
+브랜치를 push**해도 같다 (`git push origin HEAD:release-test/nightshift`, 같은 브랜치를 다시 push하면 새
+테스트 빌드). 아무 커밋이어도 되고 게시된 최신과 버전을 비교하지 않는다. dry run과 같은
 관문(gates → Windows 빌드·Defender 검사 → verify-artifact → attest)을 지난 파일을 **publish-test** 잡이
 `.github/scripts/publish-test.sh`로 **프리릴리스 `nightshift-test`** 하나에 올린다 — 지난 테스트 빌드를
 지우고(프리릴리스일 때만, 태그까지) 이 커밋에 다시 만든다. latest가 아니라 사용자 업데이터와 정식 게시의
 버전 비교에 걸리지 않는다. Defender 보고서는 정식 게시처럼 음성 팩 검사까지 요구한다. PC에서는
 **`https://simracing-utils.pages.dev/nightshift/test`** 가 이 릴리스의 zip을 낸다 (사이트 워커가 매니페스트의
-`plugin_asset`을 읽어 넘긴다). 매니페스트는 빌드한 그대로라 `tag=v<버전>`이다. 그래서 테스트 빌드의
+`plugin_asset`을 읽어 넘긴다). 사이트 메뉴의 **테스트** 탭(`/test/`)에 이 링크와 지금 올라온 빌드(버전 · 브랜치 @
+커밋 · 시각)가 있다. 매니페스트는 빌드한 그대로라 `tag=v<버전>`이다. 그래서 테스트 빌드의
 플러그인으로 [업데이트 확인]을 하면 latest와 비교한다. 멘트 집합이 바뀐 커밋이면 지금 음성 팩으로
 빌드하므로 새 문장은 자막만 나간다. 승인 환경(`release`)은 쓰지 않는다 — 사용자에게 가는 길이 아니고,
 쓰기 권한(`contents: write`)은 이 잡에만 있다. 직렬화 그룹은 정식 게시와 따로다

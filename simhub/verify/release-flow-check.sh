@@ -523,7 +523,10 @@ preflight workflow_dispatch branch feature/x true false
 expect "test_build 끔: test=false"
 preflight push branch release-dry/x
 [ "$RC" = 0 ] && [ "$(out_val test)" = false ]
-expect "push 실행은 test=false"
+expect "release-dry push는 test=false"
+preflight push branch release-test/nightshift
+[ "$RC" = 0 ] && [ "$(out_val publish)" = false ] && [ "$(out_val test)" = true ]
+expect "release-test/** push: 테스트 빌드 (publish=false, test=true)"
 preflight workflow_dispatch branch main false true
 [ "$RC" = 1 ] && has 'test_build는 dry_run을 켠 채로만' && [ ! -s "$W/gho" ]
 expect "test_build + 정식 게시(dry_run 끔) → 실패"
@@ -1546,6 +1549,9 @@ elif check == "publishtest":
         fail("publish-test 잡: 아티팩트(dist/ci) 내려받기 → publish-test.sh 하나")
     if any("gh release" in str(x.get("run", "")) for x in st):
         fail("publish-test 잡에 인라인 gh release — 게시는 publish-test.sh만 (프리릴리스·latest 아님 검사를 거친다)")
+    trig = d.get("on", d.get(True)) or {}
+    if "release-test/**" not in as_list((trig.get("push") or {}).get("branches")):
+        fail("push 트리거에 release-test/** 없음 — 실행 권한 없이 테스트 빌드를 올리는 길")
     pf = jobs["preflight"]
     if pf.get("outputs", {}).get("test") != "${{ steps.ver.outputs.test }}":
         fail("preflight 출력에 test가 없다")
@@ -1682,6 +1688,7 @@ mutant publishtest "publish-test에 승인 환경" '      group: release-publish
       cancel-in-progress: false' '      group: release-publish-test
       cancel-in-progress: false
     environment: release'
+mutant publishtest "push 트리거에서 release-test/** 빠짐" "'release-dry/**', 'release-test/**'," "'release-dry/**',"
 mutant publishtest "preflight가 test를 내보내지 않음" '      test: ${{ steps.ver.outputs.test }}
 ' ''
 

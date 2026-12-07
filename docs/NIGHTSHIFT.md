@@ -152,8 +152,9 @@ PC 에서 확인할 것:
   Nightshift 릴리스를 그대로 받고, 그 뒤로는 새 업데이터가 사이트 주소를 본다.
 - **순서**: 사이트 주소를 쓰는 버전을 게시하기 전에 simrut 의 워커가 main 에 들어가 배포돼 있어야 한다.
   release preflight 가 사이트에서 GitHub 의 latest 매니페스트가 그대로 나오는지 보고, 아니면 게시를 멈춘다.
-- **테스트 빌드**: Actions → release → Run workflow 에서 `test_build` 를 켠다 (아무 브랜치). 같은 관문을 지난
-  파일이 프리릴리스 `nightshift-test` 를 덮어쓴다. PC 에서는 `/nightshift/test` 로 받는다 (git·로그인 불필요).
+- **테스트 빌드**: Actions → release → Run workflow 에서 `test_build` 를 켜거나 (아무 브랜치) `release-test/**`
+  브랜치를 push 한다. 같은 관문을 지난 파일이 프리릴리스 `nightshift-test` 를 덮어쓴다. PC 에서는 사이트 메뉴의
+  **테스트** 탭(`/test/`)에서 `/nightshift/test` 로 받는다 (git·로그인 불필요).
 - **릴리스 때**: simrut 의 팀라디오 안내 페이지를 Nightshift 로 고치고 받기 버튼을 `/nightshift/download` 로.
 - 도메인을 바꾸면 업데이터 주소가 바뀌는 것이라, 옛 도메인을 계속 살려 두거나 옛 주소를 쓰는 버전이 다
   사라질 때까지 넘김을 유지해야 한다.

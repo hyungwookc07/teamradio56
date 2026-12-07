@@ -6,6 +6,8 @@
 #                           없어야. 태그는 게시할 때 GitHub이 만든다. 변경 사항 한 줄은 커밋의
 #                           'Release-Notes:' 트레일러)
 #   release-dry/** 브랜치 push  dry run — 게시·음성 팩 렌더 없이 빌드·검증만
+#   release-test/** 브랜치 push Nightshift 테스트 빌드 — dry run처럼 빌드·검증하고 publish-test 잡이
+#                           프리릴리스 nightshift-test에 올린다 (수동 실행의 test_build와 같다)
 #   workflow_dispatch       dry_run 입력대로 (게시는 main에서만, 태그가 없을 때만).
 #                           test_build를 켜면 Nightshift 테스트 빌드 — 아무 브랜치, 정식 게시 없이
 #                           (publish=false) 빌드·검증한 파일을 publish-test 잡이 프리릴리스
@@ -55,6 +57,10 @@ case "$EVENT" in
         if [ "$REF_TYPE" = branch ] && [[ "$REF_NAME" == release-dry/* ]]; then
             # workflow_dispatch 없이(push 권한만으로) Windows SimHub 설치·빌드·검증 경로를 시험한다
             PUBLISH=false
+        elif [ "$REF_TYPE" = branch ] && [[ "$REF_NAME" == release-test/* ]]; then
+            # 테스트 빌드도 push 권한만으로 (워크플로 실행 권한이 없는 자동화). 아무 커밋이어도 된다
+            PUBLISH=false
+            TEST=true
         elif [ "$REF_TYPE" = branch ] && [[ "$REF_NAME" == release/* ]]; then
             # 태그를 push할 수 없는 곳(브랜치 push만 되는 자동화 등)의 게시: release/v<버전> 브랜치 push.
             # 수동 게시와 같은 길 — 태그는 게시할 때 GitHub이 이 커밋에 만든다 (GITHUB_TOKEN이 만든

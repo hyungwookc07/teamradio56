@@ -232,9 +232,9 @@ main에 커밋한 뒤 릴리스를 채운다. 태그를 push할 수 없으면 ma
 증명은 그대로 GitHub 릴리스에 있다. 그래서 사이트 주소를 쓰는 버전을 처음 게시하기 전에 simrut 의 워커가
 main 에 들어가 배포돼 있어야 한다 (preflight가 사이트에서 latest 매니페스트가 나오는지 본다).
 
-PC에서 미리 받아 볼 **테스트 빌드**는 Actions → release → Run workflow에서 `test_build`를 켠다 (아무
-브랜치). 같은 관문을 지난 파일이 프리릴리스 `nightshift-test`를 덮어쓰고(latest 아님, 자동 업데이트에
-안 나옴), `…/nightshift/test`가 그 zip을 낸다. 자세한 것은 simhub/README.md의 같은 절.
+PC에서 미리 받아 볼 **테스트 빌드**는 Actions → release → Run workflow에서 `test_build`를 켜거나 (아무
+브랜치) `release-test/**` 브랜치를 push한다. 같은 관문을 지난 파일이 프리릴리스 `nightshift-test`를
+덮어쓰고(latest 아님, 자동 업데이트에 안 나옴), `…/nightshift/test`(사이트 메뉴의 테스트 탭)가 그 zip을 낸다. 자세한 것은 simhub/README.md의 같은 절.
 
 소스로 빌드해 쓰는 경우는 `update.bat` 더블클릭 (pull + 빌드 + DLL 복사).
 
