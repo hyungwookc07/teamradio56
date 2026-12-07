@@ -337,8 +337,8 @@ if [ -n "$PWSH" ]; then
         fail=1
     fi
     mkdir -p "$OUT/rel/dlls"
-    printf 'MZ release-check core' > "$OUT/rel/dlls/TeamRadio56.Core.dll"
-    printf 'MZ release-check simhub' > "$OUT/rel/dlls/TeamRadio56.SimHub.dll"
+    printf 'MZ release-check core' > "$OUT/rel/dlls/Nightshift.Core.dll"
+    printf 'MZ release-check simhub' > "$OUT/rel/dlls/Nightshift.SimHub.dll"
     REL_AUDIO=()
     if [ -n "${TEAMRADIO56_AUDIO_DIR:-}" ]; then
         REL_AUDIO=(-AudioDir "$TEAMRADIO56_AUDIO_DIR")

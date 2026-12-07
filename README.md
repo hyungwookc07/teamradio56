@@ -105,11 +105,13 @@ as well.
 1. Download `teamradio56-plugin-x.y.z.zip` from the
    [latest release](https://github.com/hyungwookc07/teamradio56/releases/latest).
    That one file is all you need. You can ignore the other files, and the
-   voice pack installs from inside the plugin. The zip contains two files: `TeamRadio56.Core.dll` and `TeamRadio56.SimHub.dll`.
+   voice pack installs from inside the plugin. The zip contains two files: `Nightshift.Core.dll` and `Nightshift.SimHub.dll`.
    (Optional: the release notes list the zip's SHA-256 under "파일 검증" (file
    verification), with the commands to check your download.)
 2. Close SimHub. Copy **both** DLLs into the SimHub install folder itself,
    not a subfolder. The default is `C:\Program Files (x86)\SimHub\`.
+   Coming from teamradio56 0.20.x or older? Delete the old
+   `TeamRadio56.Core.dll` and `TeamRadio56.SimHub.dll` from that folder first.
 3. Start SimHub. When it asks whether to enable the new plugin, tick
    **Nightshift**. (If it doesn't ask, enable it under SimHub
    **Settings → Plugins**.)
@@ -118,9 +120,11 @@ as well.
 
 The radio now lives in **Nightshift**, the SimHub plugin of the Nightshift
 dashboard series. Earlier versions showed it as **teamradio56**; after updating,
-SimHub sees a new plugin and asks once more whether to enable it. The files keep
-their names, and your settings carry over, team radio staying on. A fresh install
-starts with team radio off (see [First run](#first-run)).
+SimHub sees a new plugin and asks once more whether to enable it. The DLLs are
+now called `Nightshift.*.dll`, so moving up from 0.20.x or older is a one-time
+manual install (the old updater stops with *the release file contents are
+invalid* and leaves your plugin as it was). Your settings carry over, team radio
+staying on. A fresh install starts with team radio off (see [First run](#first-run)).
 
 ### Optional: rF2 Shared Memory Map Plugin
 
@@ -242,7 +246,8 @@ by hand. (New versions are published on the
 Downloads are verified before anything is replaced. If a plugin update
 fails halfway, your old version is put back. Updates only go forward; to go
 back to an older version, download it from the Releases page and copy its
-two DLLs by hand.
+two DLLs by hand. Going back to 0.20.x or older, delete `Nightshift.Core.dll`
+and `Nightshift.SimHub.dll` first.
 
 ---
 
@@ -362,6 +367,10 @@ Manager for a leftover `python.exe` or `teamradio56.exe`.
   the update, or install from the Releases page by hand.
 - *the downloaded file is corrupt*: just try again. Your current version is
   unchanged.
+- *the release file contents are invalid* on 0.20.x or older: the plugin's
+  files were renamed to `Nightshift.*.dll`, which the old updater can't
+  install. Install the latest release by hand once (see
+  [Install](#2-teamradio56)); updates work from inside SimHub again after that.
 
 **SimHub doesn't load teamradio56 after an update.**
 Close SimHub and open `teamradio56_backup.txt` in the SimHub folder. Each

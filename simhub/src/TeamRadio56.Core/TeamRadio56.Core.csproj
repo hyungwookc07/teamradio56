@@ -5,7 +5,7 @@
          회귀 테스트를 돌리기 위함 (tests/TeamRadio56.Replay가 참조). -->
     <TargetFrameworks>net48;net8.0</TargetFrameworks>
     <LangVersion>latest</LangVersion>
-    <AssemblyName>TeamRadio56.Core</AssemblyName>
+    <AssemblyName>Nightshift.Core</AssemblyName>
     <RootNamespace>TeamRadio56.Core</RootNamespace>
     <!-- SimHub에 의존하지 않는 순수 로직 — 나중에 단독 실행/테스트에도 재사용 -->
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>

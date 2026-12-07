@@ -167,7 +167,7 @@ dotnet build -c Release -p:SimHubPath="D:\SimHub"
   주소를 바로 썼다). GitHub API·로그인을 쓰지 않으므로 호출 제한도 없다. zip·음성 팩도 같은 식으로
   `…/nightshift/releases/download/<태그>/<파일>` → GitHub 릴리스.
 - 플러그인: zip 받기 → **sha256 검증** → 두 DLL이 다 있는지 확인 → 작업 폴더에 풀기 →
-  실행 중인 `TeamRadio56.*.dll`을 `.old`로 **이름만 바꾸고**(로드된 DLL은 덮어쓸 수는
+  실행 중인 `Nightshift.*.dll`을 `.old`로 **이름만 바꾸고**(로드된 DLL은 덮어쓸 수는
   없어도 이름은 바꿀 수 있다) 새 DLL을 넣는다. 중간에 하나라도 실패하면 바꾼 이름을
   전부 되돌리므로 **반쯤 설치된 상태는 남지 않는다.** `.old`는 다음 SimHub 시작 때 지워진다.
 - 음성 팩: zip을 **전부 받고 sha256을 확인한 뒤에야** 오디오 캐시에 푼다. 오디오 캐시
@@ -181,6 +181,12 @@ dotnet build -c Release -p:SimHubPath="D:\SimHub"
 **처음 한 번은 손으로**: 0.15 이하에는 업데이터가 없다. 릴리스 페이지에서
 `teamradio56-plugin-x.y.z.zip`을 받아 두 DLL을 SimHub 폴더에 복사하거나(SimHub 종료 후),
 소스가 있으면 아래 `update.bat`을 쓴다. 그 다음부터는 설정 화면에서 된다.
+
+**0.20.x 이하 → Nightshift도 한 번은 손으로**: DLL 이름이 `TeamRadio56.*.dll` 에서 `Nightshift.*.dll` 로
+바뀌었다. 예전 업데이터는 zip 에서 옛 두 이름만 꺼내므로 "릴리스 파일 내용이 올바르지 않습니다"(BadPackage)로
+멈추고 기존 플러그인은 건드리지 않는다. 손으로 넣을 때 옛 DLL 을 안 지우면 두 플러그인이 같이 뜨는데,
+Nightshift 가 시작할 때 `TeamRadio56.Core.dll`·`TeamRadio56.SimHub.dll` 을 `.old` 로 비키고(`RetireLegacyDlls`,
+지금 도는 파일이 옛 이름이면 안 건드림) 재시작하라는 배너를 띄운다. `.old` 는 다음 시작 때 지운다.
 
 | 메시지 | 원인/조치 |
 |---|---|
@@ -200,8 +206,8 @@ dotnet build -c Release -p:SimHubPath="D:\SimHub"
 2. SimHub 폴더의 `teamradio56_backup.txt`를 연다. 업데이터가 DLL마다 실제로 백업한
    파일 이름을 `백업 파일 -> 원래 이름` 줄로 적어 둔다. 예:
    ```
-   TeamRadio56.Core.dll.old1 -> TeamRadio56.Core.dll
-   TeamRadio56.SimHub.dll.old -> TeamRadio56.SimHub.dll
+   Nightshift.Core.dll.old1 -> Nightshift.Core.dll
+   Nightshift.SimHub.dll.old -> Nightshift.SimHub.dll
    ```
 3. 각 줄마다 오른쪽 파일(새 DLL)을 지우고 왼쪽 파일을 오른쪽 이름으로 바꾼다
 4. SimHub 시작, `teamradio56.log`를 알려주세요
@@ -515,8 +521,12 @@ gh/curl/git으로 돌려(네트워크 없음) 게시·이어받기·dry run 판�
 두 DLL을 **SimHub 설치 폴더 루트**에 복사한다 (하위 폴더 아님):
 
 ```powershell
-copy src\TeamRadio56.SimHub\bin\Release\net48\TeamRadio56.*.dll "C:\Program Files (x86)\SimHub\"
+copy src\TeamRadio56.SimHub\bin\Release\net48\Nightshift.*.dll "C:\Program Files (x86)\SimHub\"
 ```
+
+프로젝트 폴더·네임스페이스는 아직 `TeamRadio56.*` 이고 빌드 결과(AssemblyName)만 `Nightshift.*` 다.
+0.20.x 이하의 `TeamRadio56.Core.dll`·`TeamRadio56.SimHub.dll` 이 SimHub 폴더에 있으면 지운다
+(`update.bat` 은 알아서 지운다).
 
 SimHub을 재시작하면 첫 실행 시 **"새 플러그인을 활성화할까요?"** 창이 뜬다 →
 Nightshift 체크. (안 뜨면 SimHub → Settings → Plugins에서 수동 활성화.)

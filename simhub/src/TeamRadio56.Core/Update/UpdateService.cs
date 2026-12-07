@@ -295,6 +295,13 @@ namespace TeamRadio56.Core.Update
             return removed;
         }
 
+        /// <summary>
+        /// 플러그인 Init에서 호출 (CleanupOnStartup 뒤): 예전 이름의 DLL(TeamRadio56.*.dll)을 .old로 비켜 둔다.
+        /// 0보다 크면 이번 SimHub 실행에는 옛 플러그인도 떠 있다 — SimHub을 다시 시작해야 한다.
+        /// </summary>
+        public static int RetireLegacyDlls(string pluginDir, string runningFile, IFileOps ops = null)
+            => PluginSwap.RetireLegacy(pluginDir, runningFile, ops ?? RealFileOps.Instance);
+
         /// <summary>마지막 확인(왕복 형식 문자열)에서 하루 지났으면 true. 해석 불가·미래 시각도 true.</summary>
         public static bool IsCheckDue(string lastCheck, DateTime nowUtc)
         {

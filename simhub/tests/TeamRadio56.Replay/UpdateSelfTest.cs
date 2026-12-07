@@ -22,8 +22,10 @@ namespace TeamRadio56.Replay
         private static readonly List<string> Failures = new List<string>();
         private static string _root;
 
-        private const string CoreDll = "TeamRadio56.Core.dll";
-        private const string SimHubDll = "TeamRadio56.SimHub.dll";
+        private const string CoreDll = "Nightshift.Core.dll";
+        private const string SimHubDll = "Nightshift.SimHub.dll";
+        private const string LegacyCore = "TeamRadio56.Core.dll";
+        private const string LegacySimHub = "TeamRadio56.SimHub.dll";
         private const string Base = "https://example.invalid/releases";
 
         public static int Run()
@@ -39,6 +41,7 @@ namespace TeamRadio56.Replay
                 Section("플러그인 설치 (가짜 다운로더)", PluginInstall);
                 Section("DLL 교체·롤백", Swaps);
                 Section(".old 정리", Cleanup);
+                Section("예전 이름 DLL 비키기 (TeamRadio56.*.dll)", LegacyRetire);
                 Section("음성 팩 표식·휴리스틱", Markers);
                 Section("음성 팩 설치", AudioInstall);
                 Section("확인 주기", Schedule);
@@ -562,6 +565,7 @@ namespace TeamRadio56.Replay
         {
             string dir = NewDir("cleanup");
             foreach (string f in new[] { CoreDll, CoreDll + ".old", SimHubDll + ".old3", CoreDll + ".old1",
+                                         LegacySimHub + ".old2",
                                          "Other.dll.old", "TeamRadio56.settings.txt", "TeamRadio56.Core.dll.older" })
                 File.WriteAllText(Path.Combine(dir, f), f);
             Directory.CreateDirectory(Path.Combine(dir, UpdateService.WorkDirName, "staging"));
@@ -569,9 +573,10 @@ namespace TeamRadio56.Replay
             var ops = new FaultyFileOps();
             ops.Locked.Add(Path.Combine(dir, CoreDll + ".old1"));
             int removed = UpdateService.CleanupOnStartup(dir, ops);
-            Check(removed == 2, ".old 2개 삭제 (실제 " + removed + ")");
-            Check(!File.Exists(Path.Combine(dir, CoreDll + ".old")) && !File.Exists(Path.Combine(dir, SimHubDll + ".old3")),
-                  ".old/.old3 삭제");
+            Check(removed == 3, ".old 3개 삭제 — 예전 이름(TeamRadio56.*) 것도 (실제 " + removed + ")");
+            Check(!File.Exists(Path.Combine(dir, CoreDll + ".old")) && !File.Exists(Path.Combine(dir, SimHubDll + ".old3"))
+                  && !File.Exists(Path.Combine(dir, LegacySimHub + ".old2")),
+                  ".old/.old3/예전 이름 .old2 삭제");
             Check(File.Exists(Path.Combine(dir, CoreDll + ".old1")), "잠긴 .old1은 남김 (예외 없음)");
             Check(File.Exists(Path.Combine(dir, CoreDll)) && File.Exists(Path.Combine(dir, "Other.dll.old"))
                   && File.Exists(Path.Combine(dir, "TeamRadio56.settings.txt"))
@@ -586,6 +591,54 @@ namespace TeamRadio56.Replay
             File.SetAttributes(ro, FileAttributes.ReadOnly);
             Check(UpdateService.CleanupOnStartup(dir) == 1 && !File.Exists(ro), "읽기 전용 .old 삭제");
             Check(UpdateService.CleanupOnStartup(Path.Combine(dir, "nope")) == 0, "없는 폴더도 예외 없음");
+        }
+
+        // -- 예전 이름 DLL ------------------------------------------------------
+
+        private static void LegacyRetire()
+        {
+            Check(PluginSwap.DllNames.SequenceEqual(new[] { CoreDll, SimHubDll }), "지금 DLL 이름 = Nightshift.Core/SimHub");
+            Check(PluginSwap.LegacyDllNames.SequenceEqual(new[] { LegacyCore, LegacySimHub }),
+                  "예전 이름 = TeamRadio56.Core/SimHub (옛 업데이터가 꺼내던 이름)");
+
+            // 손으로 Nightshift를 넣고 teamradio56 DLL이 남은 폴더 — 둘 다 .old로, Nightshift는 그대로
+            string dir = NewDir("legacy");
+            foreach (string f in new[] { CoreDll, SimHubDll, LegacyCore, LegacySimHub, "TeamRadio56.settings.txt" })
+                File.WriteAllText(Path.Combine(dir, f), f);
+            File.WriteAllText(Path.Combine(dir, LegacyCore + ".old"), "지난 업데이트 백업");
+            var ops = new FaultyFileOps();
+            ops.Locked.Add(Path.Combine(dir, LegacyCore + ".old"));   // 지울 수 없는 백업 → .old1로
+            int moved = UpdateService.RetireLegacyDlls(dir, Path.Combine(dir, SimHubDll), ops);
+            Check(moved == 2, "예전 이름 DLL 2개를 비킴 (실제 " + moved + ")");
+            Check(!File.Exists(Path.Combine(dir, LegacyCore)) && !File.Exists(Path.Combine(dir, LegacySimHub)),
+                  "예전 이름 DLL이 폴더에서 빠짐 (SimHub이 다음엔 안 띄움)");
+            Check(File.ReadAllText(Path.Combine(dir, LegacyCore + ".old1")) == LegacyCore
+                  && File.ReadAllText(Path.Combine(dir, LegacySimHub + ".old")) == LegacySimHub,
+                  "잠긴 .old는 피해 .old1 — 내용은 옛 DLL 그대로");
+            Check(File.Exists(Path.Combine(dir, CoreDll)) && File.Exists(Path.Combine(dir, SimHubDll))
+                  && File.Exists(Path.Combine(dir, "TeamRadio56.settings.txt")), "Nightshift DLL·설정 파일은 그대로");
+            Check(UpdateService.RetireLegacyDlls(dir, Path.Combine(dir, SimHubDll)) == 0, "두 번째 시작: 비킬 것 없음");
+            Check(UpdateService.CleanupOnStartup(dir) == 3 && !File.Exists(Path.Combine(dir, LegacyCore + ".old1")),
+                  "다음 시작의 정리가 비킨 것(.old·.old1)까지 지움");
+
+            // 지금 도는 플러그인 파일이 예전 이름이면(파일 이름을 되돌린 경우) 아무것도 안 건드림
+            dir = NewDir("legacy-self");
+            foreach (string f in new[] { LegacyCore, LegacySimHub })
+                File.WriteAllText(Path.Combine(dir, f), f);
+            Check(UpdateService.RetireLegacyDlls(dir, Path.Combine(dir, LegacySimHub)) == 0
+                  && File.Exists(Path.Combine(dir, LegacyCore)) && File.Exists(Path.Combine(dir, LegacySimHub)),
+                  "도는 파일이 예전 이름이면 그대로");
+
+            // 옮기기 실패는 예외 없이 건너뜀
+            dir = NewDir("legacy-locked");
+            File.WriteAllText(Path.Combine(dir, LegacyCore), "x");
+            File.WriteAllText(Path.Combine(dir, LegacySimHub), "y");
+            ops = new FaultyFileOps();
+            ops.Locked.Add(Path.Combine(dir, LegacyCore));
+            Check(UpdateService.RetireLegacyDlls(dir, Path.Combine(dir, SimHubDll), ops) == 1
+                  && File.Exists(Path.Combine(dir, LegacyCore)) && !File.Exists(Path.Combine(dir, LegacySimHub)),
+                  "옮기지 못한 것은 남기고 예외 없음");
+            Check(UpdateService.RetireLegacyDlls(Path.Combine(dir, "nope"), null) == 0, "없는 폴더도 예외 없음");
         }
 
         // -- 음성 팩 표식 ------------------------------------------------------

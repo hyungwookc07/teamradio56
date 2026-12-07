@@ -175,9 +175,16 @@ PC 에서 확인할 것:
     다시 묻는다. README·INSTALL 에 적었고, 릴리스 노트에도 적는다. simrut 의 대시보드는 이 속성을 쓰지 않는다.
   - 사이트의 팀라디오 설치 안내(simrut `site/src/views/TeamRadio.astro`, "teamradio56 에 체크")는 이 버전이
     릴리스될 때 같이 고친다.
-- **DLL 파일 이름은 바꾸지 않는다.** 이미 깔린 버전의 업데이터(`PluginSwap.DllNames`)는
-  `TeamRadio56.Core.dll` 과 `TeamRadio56.SimHub.dll` 두 이름만 꺼내 갈아 끼운다. 이름을 바꾼 릴리스는
-  기존 사용자에게 자동으로 가지 않는다. 바꾸려면 먼저 매니페스트에서 DLL 목록을 읽는 업데이터를 한 번 낸다.
+- **DLL 파일 이름은 `Nightshift.Core.dll`·`Nightshift.SimHub.dll` (정함, 반영함, 한 번에).** 프로젝트 폴더와
+  네임스페이스는 `TeamRadio56.*` 그대로, csproj 의 AssemblyName 만 바꿨다.
+  - 대가: 이미 깔린 버전(0.16~0.20.x)의 업데이터는 zip 에서 `TeamRadio56.Core.dll`·`TeamRadio56.SimHub.dll`
+    두 이름만 꺼내므로 이 릴리스를 못 깐다 — "릴리스 파일 내용이 올바르지 않습니다"로 멈추고 기존 플러그인은 그대로.
+    기존 사용자는 한 번 손으로 설치한다. 다운로드가 아직 수십 건이라 두 단계(먼저 DLL 목록을 매니페스트에서 읽는
+    업데이터를 내고 그다음 이름 변경)를 밟지 않았다. README·INSTALL 에 적었고, 릴리스 노트에도 적는다.
+  - 안전망: 옛 DLL 을 안 지우고 넣으면 두 플러그인(같은 타입 이름)이 같이 뜬다. Nightshift 가 시작할 때
+    옛 이름 둘을 `.old` 로 비키고(`PluginSwap.RetireLegacy`) 재시작 배너를 띄운다. 다음 시작의 정리가 지운다.
+  - 매니페스트 이름(`teamradio56-release.txt`)과 zip 이름(`teamradio56-plugin-x.y.z.zip`)은 그대로 —
+    옛 업데이터가 이 둘로 새 버전을 알아보고, 위 오류로 손 설치가 필요하다는 것을 사용자가 알게 된다.
 - **설정 파일, 로그, 뮤텍스, 음성 팩 표식도 그대로 둔다** (`teamradio56.settings.txt`, `teamradio56.log`,
   `Local\teamradio56-plugin`, `teamradio56_audio_pack.txt`). 바꿔서 얻는 것이 없고 기존 설정이 끊긴다.
 - **저장소 이름**(nightshift 로 바꿀지)은 미정. GitHub 은 옛 주소를 새 주소로 넘겨 주므로 사이트 워커의

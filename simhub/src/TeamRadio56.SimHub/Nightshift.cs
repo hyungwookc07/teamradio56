@@ -355,6 +355,12 @@ namespace TeamRadio56.SimHub
             FileLog.Info("초기화 완료. 로그: {0} / 설정: {1}", FileLog.Path, SettingsStore.Path);
         }
 
+        /// <summary>
+        /// 이번 시작에 .old로 비켜 둔 예전 이름의 DLL(TeamRadio56.*.dll) 개수. 0보다 크면 이번 SimHub
+        /// 실행에는 옛 플러그인도 떠 있다 — 설정 화면 맨 위에 다시 시작하라는 안내를 띄운다.
+        /// </summary>
+        public static int LegacyDllsRetired { get; private set; }
+
         /// <summary>플러그인 DLL이 있는 폴더 (SimHub 설치 폴더). 알 수 없으면 null.</summary>
         public static string PluginDirectory()
         {
@@ -381,6 +387,14 @@ namespace TeamRadio56.SimHub
                     int removed = UpdateService.CleanupOnStartup(dir);
                     if (removed > 0)
                         FileLog.Info("이전 업데이트의 .old DLL {0}개 정리", removed);
+                    // teamradio56 시절 이름(TeamRadio56.*.dll)이 남아 있으면 옛 플러그인이 같이 뜬다 — 비켜 둔다
+                    int retired = UpdateService.RetireLegacyDlls(dir, typeof(Nightshift).Assembly.Location);
+                    if (retired > 0)
+                    {
+                        LegacyDllsRetired = retired;
+                        FileLog.Warn("예전 이름의 DLL(TeamRadio56.*.dll) " + retired + "개를 .old로 비켰습니다 — "
+                                     + "SimHub을 다시 시작하면 Nightshift만 뜹니다");
+                    }
                 }
                 string temp = UpdateController.TempWorkDir();
                 if (System.IO.Directory.Exists(temp))

@@ -97,12 +97,14 @@ English: [README.md](README.md)
 
 1. [최신 릴리스](https://github.com/hyungwookc07/teamradio56/releases/latest)에서
    `teamradio56-plugin-x.y.z.zip`만 받으면 돼요. 다른 파일은 필요 없고, 음성 팩은
-   플러그인 안에서 받아요. zip 안에 `TeamRadio56.Core.dll`과
-   `TeamRadio56.SimHub.dll` 두 파일이 들어 있어요.
+   플러그인 안에서 받아요. zip 안에 `Nightshift.Core.dll`과
+   `Nightshift.SimHub.dll` 두 파일이 들어 있어요.
    (선택: 받은 zip을 확인하는 SHA-256 값과 방법은 릴리스 본문의 '파일 검증'에 있어요 —
    [자세히](docs/INSTALL.md#선택-받은-zip-확인하기).)
 2. SimHub을 끄고, DLL **두 개 모두** SimHub 설치 폴더 바로 아래에 복사해요
    (하위 폴더 아니에요). 기본 경로는 `C:\Program Files (x86)\SimHub\`예요.
+   teamradio56 0.20.x 이하를 쓰고 있었다면 그 폴더의 `TeamRadio56.Core.dll`과
+   `TeamRadio56.SimHub.dll`을 먼저 지우세요.
 3. SimHub을 켜면 새 플러그인을 활성화할지 묻는 창이 떠요. **Nightshift**에
    체크하세요. (창이 안 뜨면 SimHub **Settings → Plugins**에서 켜면 돼요.)
 4. SimHub 왼쪽 메뉴에 **Nightshift**가 생겨요. 누르면 설정 화면이 열리고, 무전은
@@ -110,8 +112,9 @@ English: [README.md](README.md)
 
 무전은 이제 Nightshift 대시보드 시리즈의 SimHub 플러그인 **Nightshift** 안에 있어요.
 예전 버전에서는 **teamradio56**으로 보였는데, 업데이트하면 SimHub이 새 플러그인으로 보고
-켤지 한 번 더 물어요. 파일 이름은 그대로고 설정도 그대로 이어져요. 업데이트한 경우에는 팀라디오도
-켜진 채로 남아요. 새로 설치하면 팀라디오는 꺼진 채로 시작해요(아래 [처음 실행](#처음-실행)).
+켤지 한 번 더 물어요. DLL 이름도 `Nightshift.*.dll`로 바뀌어서 0.20.x 이하에서 넘어올 때는 한 번만
+손으로 설치해요(예전 업데이터는 '릴리스 파일 내용이 올바르지 않습니다'로 멈추고 쓰던 플러그인은 그대로 둬요).
+설정은 그대로 이어지고, 업데이트한 경우에는 팀라디오도 켜진 채로 남아요. 새로 설치하면 팀라디오는 꺼진 채로 시작해요(아래 [처음 실행](#처음-실행)).
 
 ### 선택: rF2 Shared Memory Map Plugin
 
@@ -210,7 +213,8 @@ Nightshift 플러그인은 SimHub 안에서 바로 업데이트할 수 있어요
 
 받은 파일은 검증한 뒤에야 교체해요. 플러그인 업데이트가 중간에 실패하면 원래
 버전으로 되돌려 놓아요. 업데이트는 새 버전으로만 가요. 이전 버전으로 돌아가려면
-릴리스 페이지에서 그 버전을 받아 DLL 두 개를 직접 복사하세요.
+릴리스 페이지에서 그 버전을 받아 DLL 두 개를 직접 복사하세요. 0.20.x 이하로 돌아갈 때는
+`Nightshift.Core.dll`과 `Nightshift.SimHub.dll`을 먼저 지우세요.
 
 ---
 

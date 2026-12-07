@@ -42,7 +42,7 @@ $ErrorActionPreference = "Stop"
 $Repo = "hyungwookc07/teamradio56"
 $RepoUrl = "https://github.com/$Repo"
 $ManifestName = "teamradio56-release.txt"
-$DllNames = @("TeamRadio56.Core.dll", "TeamRadio56.SimHub.dll")
+$DllNames = @("Nightshift.Core.dll", "Nightshift.SimHub.dll")
 $TestMode = $TestDllDir -ne ""
 # 매니페스트 이름 규칙 — Core ReleaseManifest.IsSafeName과 같아야 한다
 $SafeNamePattern = '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
@@ -296,15 +296,15 @@ if ($TestMode) {
     }
     # 빌드가 정말 이 SimHub 어셈블리를 참조했는지 (스텁·다른 버전으로 빌드된 DLL 차단).
     # 바이트로 읽어 로드해 파일을 잠그지 않는다. ReflectionOnly는 .NET Framework(PowerShell 5) 전용.
-    $builtDll = Join-Path $dllDir "TeamRadio56.SimHub.dll"
+    $builtDll = Join-Path $dllDir "Nightshift.SimHub.dll"
     if ((Test-Path -LiteralPath $builtDll) -and $PSVersionTable.PSEdition -ne "Core") {
         $refs = [System.Reflection.Assembly]::ReflectionOnlyLoad([System.IO.File]::ReadAllBytes($builtDll)).GetReferencedAssemblies()
         foreach ($rn in @("SimHub.Plugins", "GameReaderCommon")) {
             $want = [System.Reflection.AssemblyName]::GetAssemblyName((Join-Path $SimHubPath "$rn.dll")).Version
             $got = $refs | Where-Object { $_.Name -eq $rn } | Select-Object -First 1
-            if (-not $got) { Fail "TeamRadio56.SimHub.dll이 $rn 을(를) 참조하지 않습니다" }
+            if (-not $got) { Fail "Nightshift.SimHub.dll이 $rn 을(를) 참조하지 않습니다" }
             if ($got.Version -ne $want) {
-                Fail "TeamRadio56.SimHub.dll이 $rn $($got.Version) 으로 빌드됨 — $SimHubPath 의 $want 와 다릅니다"
+                Fail "Nightshift.SimHub.dll이 $rn $($got.Version) 으로 빌드됨 — $SimHubPath 의 $want 와 다릅니다"
             }
             Write-Host "  참조 확인: $rn $want"
         }

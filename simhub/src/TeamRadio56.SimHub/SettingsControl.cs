@@ -951,6 +951,12 @@ namespace TeamRadio56.SimHub
                 banner = string.Format(L("upd_banner_restart"), st.RestartPendingVersion);
                 bannerBrush = Ok;
             }
+            else if (Nightshift.LegacyDllsRetired > 0)
+            {
+                // teamradio56 시절 DLL이 남아 이번 실행엔 옛 플러그인도 떠 있다 — 다시 시작하면 정리된다
+                banner = L("legacy_dll_banner");
+                bannerBrush = Off;
+            }
             else if (st.Activity != UpdateActivity.InstallingAudio && PackMissing())
             {
                 // 무음 세션 — 무엇을 눌러야 하는지 맨 위에서 바로 알린다

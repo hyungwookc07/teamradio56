@@ -171,6 +171,7 @@ namespace TeamRadio56.SimHub
             { "upd_banner_audio", "새 음성 팩이 있습니다 — [업데이트] 탭에서 설치하세요" },
             { "pack_missing_banner", "음성 팩이 없거나 설치가 끝나지 않아 무전이 소리 없이 자막으로만 나갑니다 — [업데이트] 탭에서 [음성 팩 업데이트]를 누르세요 (버튼이 꺼져 있으면 먼저 [업데이트 확인])" },
             { "upd_banner_restart", "업데이트 {0} 설치됨 — SimHub을 재시작하세요" },
+            { "legacy_dll_banner", "예전 teamradio56 DLL(TeamRadio56.*.dll)을 치웠습니다 — SimHub을 재시작하면 Nightshift만 뜹니다" },
             { "upd_confirm_title", "Nightshift 업데이트" },
             { "upd_confirm_plugin", "플러그인을 {0}에서 {1}(으)로 업데이트합니다.\n\n"
                                     + "기존 DLL은 .old로 남겨 두고, 설치 후 SimHub을 재시작해야 적용됩니다. 계속할까요?" },
@@ -323,6 +324,7 @@ namespace TeamRadio56.SimHub
             { "upd_banner_audio", "A new voice pack is available — install it in the [Updates] tab" },
             { "pack_missing_banner", "No voice pack (or its install didn't finish) — radio calls are subtitles only, with no sound. Press [Update voice pack] in the [Updates] tab (if the button is greyed out, press [Check for updates] first)" },
             { "upd_banner_restart", "Update {0} installed — restart SimHub" },
+            { "legacy_dll_banner", "Moved the old teamradio56 DLLs (TeamRadio56.*.dll) aside — restart SimHub so only Nightshift loads" },
             { "upd_confirm_title", "Nightshift update" },
             { "upd_confirm_plugin", "Update the plugin from {0} to {1}?\n\n"
                                     + "The old DLLs are kept as .old files. Restart SimHub afterwards to apply it." },

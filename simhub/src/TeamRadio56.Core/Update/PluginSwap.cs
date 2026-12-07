@@ -61,7 +61,14 @@ namespace TeamRadio56.Core.Update
     /// </summary>
     public static class PluginSwap
     {
-        public static readonly string[] DllNames = { "TeamRadio56.Core.dll", "TeamRadio56.SimHub.dll" };
+        public static readonly string[] DllNames = { "Nightshift.Core.dll", "Nightshift.SimHub.dll" };
+
+        /// <summary>
+        /// 예전 이름 (teamradio56 0.20.x까지와 첫 Nightshift 테스트 빌드). 이 이름의 DLL이 같은 폴더에 남아
+        /// 있으면 SimHub이 옛 플러그인도 같이 띄운다 — 시작할 때 .old로 비켜 두고(<see cref="RetireLegacy"/>)
+        /// 다음 시작에 지운다. 옛 업데이터는 이 두 이름만 꺼내므로 이름을 바꾼 릴리스는 손으로 설치한다.
+        /// </summary>
+        public static readonly string[] LegacyDllNames = { "TeamRadio56.Core.dll", "TeamRadio56.SimHub.dll" };
 
         /// <summary>마지막 교체의 백업 파일 목록 — 새 버전이 안 뜰 때 수동 되돌리기 안내용.</summary>
         public const string BackupRecordName = "teamradio56_backup.txt";
@@ -69,7 +76,7 @@ namespace TeamRadio56.Core.Update
         private const int MaxBackupSlots = 50;
 
         private static readonly Regex Leftover = new Regex(
-            @"^TeamRadio56\.[^\\/]+\.dll\.old\d*$",
+            @"^(Nightshift|TeamRadio56)\.[^\\/]+\.dll\.old\d*$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         /// <summary>
@@ -219,7 +226,35 @@ namespace TeamRadio56.Core.Update
             return list;
         }
 
-        /// <summary>플러그인 시작 시 지난 업데이트의 TeamRadio56.*.dll.old* 정리 (실패는 무시).</summary>
+        /// <summary>
+        /// 예전 이름의 DLL(<see cref="LegacyDllNames"/>)을 .old로 비켜 둔다 — 로드돼 있어도 이름 변경은 된다.
+        /// 다음 시작의 <see cref="CleanupLeftovers"/>가 지운다. 지금 도는 플러그인 파일(runningFile)이 예전
+        /// 이름이면 건드리지 않는다 (누가 파일 이름을 되돌린 경우). 비켜 둔 개수를 돌려준다 (실패는 무시).
+        /// </summary>
+        public static int RetireLegacy(string pluginDir, string runningFile, IFileOps ops)
+        {
+            foreach (string name in LegacyDllNames)
+            {
+                if (string.Equals(Path.GetFileName(runningFile ?? ""), name, StringComparison.OrdinalIgnoreCase))
+                    return 0;
+            }
+            int moved = 0;
+            foreach (string name in LegacyDllNames)
+            {
+                string live = Path.Combine(pluginDir, name);
+                try
+                {
+                    if (!ops.Exists(live))
+                        continue;
+                    ops.Move(live, ChooseBackupPath(live, ops));
+                    moved++;
+                }
+                catch (Exception) { }
+            }
+            return moved;
+        }
+
+        /// <summary>플러그인 시작 시 지난 업데이트의 Nightshift.*/TeamRadio56.*.dll.old* 정리 (실패는 무시).</summary>
         public static int CleanupLeftovers(string pluginDir, IFileOps ops)
         {
             int removed = 0;
