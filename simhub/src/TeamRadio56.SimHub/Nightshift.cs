@@ -691,40 +691,67 @@ namespace TeamRadio56.SimHub
                 _data.Update(snap);
         }
 
-        /// <summary>
-        /// Dash Studio/LED 등에서 쓸 프로퍼티 노출. 이름은 "Nightshift.이름"으로 보인다 (클래스 이름이 앞머리).
-        /// Radio.* 는 무전 엔진이 낸 것이라 팀라디오가 꺼져 있으면 비거나 false. Spotter.*·Race.* 는 엔진과
-        /// 따로 공유 메모리에서 계산해 팀라디오를 꺼도 나온다. 예전 TeamRadio56Plugin.* 이름은 없다.
-        /// </summary>
-        private void AttachOverlayProperties()
+        /// <summary>SimHub에 낸 속성 하나 — 설정 화면의 데이터 탭이 같은 목록으로 지금 값을 보여 준다.</summary>
+        public sealed class ExposedProperty
         {
-            this.AttachDelegate("Connected", () => IsConnected);
-            this.AttachDelegate("InSession", () => _overlay.InSession);
-            this.AttachDelegate("Radio.LastCall", () => LastRadioText());
-            this.AttachDelegate("Radio.LastCallAgeSec", () => LastRadioAgeSec());
-            this.AttachDelegate("Radio.LastCallDropped", () => LastRadioDropped());
-            this.AttachDelegate("Radio.HasDamage", () => HasIssue("damage"));
-            this.AttachDelegate("Radio.HasFuelIssue", () => HasIssue("fuel"));
-            this.AttachDelegate("Spotter.Left", () => _overlay.SpotterLeft);
-            this.AttachDelegate("Spotter.Right", () => _overlay.SpotterRight);
-            this.AttachDelegate("Spotter.NearestAheadM", () => _overlay.NearestAheadM);
-            this.AttachDelegate("Spotter.NearestBehindM", () => _overlay.NearestBehindM);
-            this.AttachDelegate("Race.GapAheadSec", () => _overlay.GapAheadSec);
-            this.AttachDelegate("Race.GapBehindSec", () => _overlay.GapBehindSec);
-            this.AttachDelegate("Race.Position", () => _overlay.Position);
-            this.AttachDelegate("Race.ClassPosition", () => _overlay.ClassPosition);
-            AttachDataProperties();
+            public ExposedProperty(PropertyGroup group, string name, Func<object> read)
+            {
+                Group = group;
+                Name = name;
+                Read = read;
+            }
+
+            public PropertyGroup Group { get; }
+
+            /// <summary>"Car.Class" — SimHub·대시에서는 "Nightshift.Car.Class".</summary>
+            public string Name { get; }
+
+            public Func<object> Read { get; }
+        }
+
+        public enum PropertyGroup { Connection, Data, Overlay, Radio }
+
+        private readonly List<ExposedProperty> _exposed = new List<ExposedProperty>();
+
+        /// <summary>낸 속성 전부, 낸 순서대로 (데이터 탭용).</summary>
+        public IReadOnlyList<ExposedProperty> ExposedProperties => _exposed;
+
+        /// <summary>속성을 SimHub에 내고 데이터 탭 목록에도 올린다 — 둘이 어긋나지 않게 한 곳에서.</summary>
+        private void Expose<T>(PropertyGroup group, string name, Func<T> read)
+        {
+            this.AttachDelegate(name, read);
+            _exposed.Add(new ExposedProperty(group, name, () => read()));
         }
 
         /// <summary>
-        /// Data 모듈 속성 — 모르면 null (오버레이 속성의 -1·0 과 다르다). 지금은 지난 틱을 기억하지 않는
-        /// 값만: 차 클래스 계열, 연료 %, 피트 리미터. 목록은 docs/NIGHTSHIFT.md 의 Data 절.
+        /// Dash Studio/LED 등에서 쓸 프로퍼티 노출. 이름은 "Nightshift.이름"으로 보인다 (클래스 이름이 앞머리).
+        /// Radio.* 는 무전 엔진이 낸 것이라 팀라디오가 꺼져 있으면 비거나 false. Spotter.*·Race.* 는 엔진과
+        /// 따로 공유 메모리에서 계산해 팀라디오를 꺼도 나온다 (모르면 -1·0). Data 모듈 속성(Car.Class …)은
+        /// 모르면 null — 목록은 docs/NIGHTSHIFT.md 의 Data 절. 예전 TeamRadio56Plugin.* 이름은 없다.
+        /// 데이터 탭의 설명은 Loc 의 "prop_" + 이름(점은 _, 소문자) 키 — 속성을 더하면 그 키도 더한다
+        /// (build-check 가 본다).
         /// </summary>
-        private void AttachDataProperties()
+        private void AttachOverlayProperties()
         {
-            this.AttachDelegate("Car.Class", () => _data.CarClass);
-            this.AttachDelegate("Fuel.Pct", () => _data.FuelPct);
-            this.AttachDelegate("PitLimiter", () => _data.PitLimiter);
+            _exposed.Clear();
+            Expose(PropertyGroup.Connection, "Connected", () => IsConnected);
+            Expose(PropertyGroup.Connection, "InSession", () => _overlay.InSession);
+            Expose(PropertyGroup.Data, "Car.Class", () => _data.CarClass);
+            Expose(PropertyGroup.Data, "Fuel.Pct", () => _data.FuelPct);
+            Expose(PropertyGroup.Data, "PitLimiter", () => _data.PitLimiter);
+            Expose(PropertyGroup.Overlay, "Spotter.Left", () => _overlay.SpotterLeft);
+            Expose(PropertyGroup.Overlay, "Spotter.Right", () => _overlay.SpotterRight);
+            Expose(PropertyGroup.Overlay, "Spotter.NearestAheadM", () => _overlay.NearestAheadM);
+            Expose(PropertyGroup.Overlay, "Spotter.NearestBehindM", () => _overlay.NearestBehindM);
+            Expose(PropertyGroup.Overlay, "Race.GapAheadSec", () => _overlay.GapAheadSec);
+            Expose(PropertyGroup.Overlay, "Race.GapBehindSec", () => _overlay.GapBehindSec);
+            Expose(PropertyGroup.Overlay, "Race.Position", () => _overlay.Position);
+            Expose(PropertyGroup.Overlay, "Race.ClassPosition", () => _overlay.ClassPosition);
+            Expose(PropertyGroup.Radio, "Radio.LastCall", () => LastRadioText());
+            Expose(PropertyGroup.Radio, "Radio.LastCallAgeSec", () => LastRadioAgeSec());
+            Expose(PropertyGroup.Radio, "Radio.LastCallDropped", () => LastRadioDropped());
+            Expose(PropertyGroup.Radio, "Radio.HasDamage", () => HasIssue("damage"));
+            Expose(PropertyGroup.Radio, "Radio.HasFuelIssue", () => HasIssue("fuel"));
         }
 
         private RecentCall LastCall()

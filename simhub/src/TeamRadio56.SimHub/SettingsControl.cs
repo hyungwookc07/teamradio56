@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -71,6 +73,11 @@ namespace TeamRadio56.SimHub
         private int _tab;
         private TabControl _tabs;
         private TabItem _updTab;
+        // 데이터 탭 — 낸 속성마다 지금 값 칸 (탭이 보일 때만 새로 읽는다)
+        private TabItem _dataTab;
+        private readonly List<KeyValuePair<Nightshift.ExposedProperty, TextBlock>> _propValues =
+            new List<KeyValuePair<Nightshift.ExposedProperty, TextBlock>>();
+        private TextBlock _propCopied;
         // 팀라디오 탭 — 꺼져 있으면 설정 대신 짧은 안내만
         private StackPanel _radioBody;
         private TextBlock _radioOffNote;
@@ -215,6 +222,8 @@ namespace TeamRadio56.SimHub
                 Margin = new Thickness(0, 6, 0, 0),
             };
             tabs.Items.Add(Tab(L("sec_status"), BuildStatusTab));
+            _dataTab = Tab(L("tab_data"), BuildDataTab);
+            tabs.Items.Add(_dataTab);
             tabs.Items.Add(Tab(L("tab_radio"), BuildRadioTab));
             _updTab = Tab(L("tab_update"), BuildUpdate);
             tabs.Items.Add(_updTab);
@@ -224,7 +233,10 @@ namespace TeamRadio56.SimHub
             tabs.SelectionChanged += (s, e) =>
             {
                 if (ReferenceEquals(e.OriginalSource, tabs))
+                {
                     _tab = tabs.SelectedIndex;
+                    RefreshProps();   // 데이터 탭을 열자마자 값이 보이게 (다음 타이머 틱까지 - 로 두지 않고)
+                }
             };
             root.Children.Add(tabs);
             RefreshUpdate();
@@ -274,6 +286,173 @@ namespace TeamRadio56.SimHub
             buttons.Children.Add(MakeButton(L("btn_open_log"), () => OpenFile(FileLog.Path)));
             buttons.Children.Add(MakeButton(L("btn_open_settings"), () => OpenFile(SettingsStore.Path)));
             box.Children.Add(buttons);
+        }
+
+        /// <summary>
+        /// 데이터 탭 — 플러그인이 SimHub에 낸 속성 전부와 지금 값. 목록은 플러그인의 ExposedProperties
+        /// (SimHub에 낸 것과 같은 목록)라 속성을 더하면 여기에도 저절로 나온다. 설명은 "prop_" 키.
+        /// 이름을 누르면 "Nightshift.이름"을 복사한다 — 대시·오버레이에 그대로 붙여 넣게.
+        /// </summary>
+        private void BuildDataTab(StackPanel root)
+        {
+            _propValues.Clear();
+            root.Children.Add(new TextBlock
+            {
+                Text = L("data_intro"),
+                Foreground = Fg,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 12, 0, 0),
+            });
+            _propCopied = new TextBlock
+            {
+                Foreground = Ok,
+                Visibility = Visibility.Collapsed,
+                Margin = new Thickness(0, 4, 0, 0),
+            };
+            root.Children.Add(_propCopied);
+
+            var mono = new FontFamily("Consolas");
+            Nightshift.PropertyGroup? group = null;
+            Grid grid = null;
+            foreach (Nightshift.ExposedProperty p in _plugin.ExposedProperties)
+            {
+                if (grid == null || group != p.Group)
+                {
+                    group = p.Group;
+                    string note;
+                    StackPanel box = Section(root, GroupTitle(p.Group, out note));
+                    if (note != null)
+                        box.Children.Add(new TextBlock
+                        {
+                            Text = note,
+                            Foreground = Dim,
+                            TextWrapping = TextWrapping.Wrap,
+                            Margin = new Thickness(0, 0, 0, 4),
+                        });
+                    grid = new Grid();
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    box.Children.Add(grid);
+                }
+
+                int row = grid.RowDefinitions.Count;
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                string full = "Nightshift." + p.Name;
+                string desc = L("prop_" + p.Name.Replace('.', '_').ToLowerInvariant());
+
+                var name = new TextBlock
+                {
+                    Text = full,
+                    Foreground = Fg,
+                    FontFamily = mono,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Margin = new Thickness(0, 2, 10, 2),
+                };
+                name.MouseLeftButtonUp += (s, e) => CopyPropName(full);
+                AutomationProperties.SetName(name, full);
+                AutomationProperties.SetHelpText(name, desc);
+                Cell(grid, name, row, 0);
+
+                var value = new TextBlock
+                {
+                    Text = "-",
+                    Foreground = Dim,
+                    FontFamily = mono,
+                    FontWeight = FontWeights.Bold,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 2, 10, 2),
+                };
+                Cell(grid, value, row, 1);
+                _propValues.Add(new KeyValuePair<Nightshift.ExposedProperty, TextBlock>(p, value));
+
+                Cell(grid, new TextBlock
+                {
+                    Text = desc,
+                    Foreground = Dim,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 2, 0, 2),
+                }, row, 2);
+            }
+        }
+
+        private static string GroupTitle(Nightshift.PropertyGroup group, out string note)
+        {
+            switch (group)
+            {
+                case Nightshift.PropertyGroup.Data:
+                    note = L("props_note_data");
+                    return L("sec_props_data");
+                case Nightshift.PropertyGroup.Overlay:
+                    note = L("props_note_overlay");
+                    return L("sec_props_overlay");
+                case Nightshift.PropertyGroup.Radio:
+                    note = L("props_note_radio");
+                    return L("sec_props_radio");
+                default:
+                    note = null;
+                    return L("sec_connection");
+            }
+        }
+
+        private static void Cell(Grid grid, UIElement el, int row, int col)
+        {
+            Grid.SetRow(el, row);
+            Grid.SetColumn(el, col);
+            grid.Children.Add(el);
+        }
+
+        private void CopyPropName(string full)
+        {
+            try
+            {
+                Clipboard.SetText(full);
+                SetText(_propCopied, string.Format(L("props_copied"), full), Ok);
+            }
+            catch (Exception)
+            {
+                // 다른 프로그램이 클립보드를 잡고 있으면 실패한다 — 이름은 화면에 그대로 있다
+                SetText(_propCopied, L("props_copy_failed"), Off);
+            }
+            SetVisible(_propCopied, true);
+        }
+
+        /// <summary>데이터 탭이 보이면 속성 값을 새로 읽는다 (1초 타이머, 탭을 열 때).</summary>
+        private void RefreshProps()
+        {
+            if (_dataTab == null || _tabs == null || !ReferenceEquals(_tabs.SelectedItem, _dataTab))
+                return;
+            foreach (KeyValuePair<Nightshift.ExposedProperty, TextBlock> pv in _propValues)
+            {
+                object v;
+                try
+                {
+                    v = pv.Key.Read();
+                }
+                catch (Exception)
+                {
+                    SetText(pv.Value, "?", Off);
+                    continue;
+                }
+                SetText(pv.Value, PropText(v), v == null ? Dim : Fg);
+            }
+        }
+
+        /// <summary>속성 값을 화면 글자로 — null 은 대시처럼 "-", 숫자는 점 소수(문화권 무관).</summary>
+        internal static string PropText(object v)
+        {
+            if (v == null)
+                return "-";
+            if (v is bool b)
+                return b ? "True" : "False";
+            if (v is double d)
+                return double.IsNaN(d) || double.IsInfinity(d)
+                    ? d.ToString(CultureInfo.InvariantCulture)
+                    : d.ToString("0.###", CultureInfo.InvariantCulture);
+            if (v is IFormattable f)
+                return f.ToString(null, CultureInfo.InvariantCulture);
+            string s = v.ToString();
+            return s.Length == 0 ? "\"\"" : s;
         }
 
         /// <summary>팀라디오 탭 — 모듈 스위치, 무전 상태, 무전 설정 전부. 꺼져 있으면 스위치와 안내만.</summary>
@@ -717,6 +896,7 @@ namespace TeamRadio56.SimHub
                 SetVisible(_enginePending, _plugin.EngineSettingsPending);
 
                 RefreshUpdate();
+                RefreshProps();
 
                 RecentCall[] calls = _plugin.RecentCallItems();
                 var lines = new string[calls.Length];

@@ -109,12 +109,17 @@ activities = enum("Update/UpdateController.cs", "UpdateActivity")
 errors = enum("Update/UpdateException.cs", "UpdateErrorKind")
 if not (notes and chatter and activities and errors):
     bad.append("동적 키의 원천(VoicePolicy.Note*, ChatterChoices, UpdateActivity, UpdateErrorKind)을 못 읽음")
+# 데이터 탭의 속성 설명 — Nightshift.cs 가 Expose(…, "이름", …)로 낸 속성마다 "prop_" + 이름(점은 _, 소문자)
+exposed = re.findall(r'\bExpose\(PropertyGroup\.\w+, "([^"]+)"', read("src/TeamRadio56.SimHub/Nightshift.cs"))
+if len(exposed) < 10 or len(set(exposed)) != len(exposed):
+    bad.append("Nightshift.cs 의 Expose(…) 속성 목록을 못 읽었거나 이름이 겹침: " + ", ".join(exposed))
 families = (  # (조립 코드, 키들, 전부 있어야 하나 — 없으면 화면에 키 이름이 그대로 보인다)
     ('L("voice_note_" +', ["voice_note_" + n for n in notes], True),
     ('L("upd_failed_" +', ["upd_failed_" + a for a in activities if a != "Idle"], True),
     ('L("upd_err_" +', ["upd_err_" + x for x in errors
                         if x not in guarded_out('L("upd_err_" +', "UpdateErrorKind")], True),
     ('Choice("choice_")', ["choice_" + c for c in chatter], False),  # 없으면 값 그대로 보인다
+    ('L("prop_" +', ["prop_" + n.replace(".", "_").lower() for n in exposed], True),
 )
 dynamic = set()
 for marker, keys, required in families:

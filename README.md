@@ -253,7 +253,8 @@ and `Nightshift.SimHub.dll` first.
 
 ## Settings
 
-The settings screen has three tabs: **Status** (connection and files),
+The settings screen has four tabs: **Status** (connection and files),
+**Data** (every property Nightshift publishes to SimHub, with its live value),
 **Team radio** (an on/off switch, then every radio setting) and **Updates**.
 Changes are saved as you make them. Press **[Restart engine]** in the
 **Engine** section of the Team radio tab to apply them to the radio; a note next to the button
@@ -264,6 +265,7 @@ explanation.
 | Section | Setting | Default | What it does |
 |---|---|---|---|
 | **Status** tab: **Connection** | [Open log], [Open settings file] | | Which shared memory it reads; the log file, the settings file. |
+| **Data** tab | | | Each `Nightshift.*` property with its current value and meaning, refreshed every second. Click a name to copy it for a dashboard or overlay. |
 | **Team radio** tab | Team radio on | off on a fresh install (on after an update) | Turning it on offers to download the voice pack if there is none. Off = no radio engine and no sound; the radio settings below and the voice pack button on the Updates tab are hidden. Overlay properties such as the spotter and positions still update. |
 | **Radio status** | [Test speak] | | Sound check; the last calls. |
 | **Engine** | Voice pack folder | empty | Leave empty to find the voice pack automatically. |
