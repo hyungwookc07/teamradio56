@@ -411,8 +411,9 @@ namespace TeamRadio56.SimHub
                 };
                 _updater.Changed += OnUpdaterChanged;
                 // 음성 팩이 없으면 [음성 팩 업데이트]가 확인 결과를 기다리지 않게 하루 주기와 무관하게 확인
+                // — 팀라디오가 꺼져 있으면 음성 팩은 필요 없다 (켤 때 설정 화면이 확인부터 한다)
                 string cacheDir = UpdateCacheDir();
-                bool packMissing = !VoicePolicy.PackUsable(
+                bool packMissing = RadioOn && !VoicePolicy.PackUsable(
                     VoicePolicy.KokoroPackState(cacheDir, new VoiceCache(cacheDir)));
                 bool due = UpdateService.IsCheckDue(Settings.LastUpdateCheck, DateTime.UtcNow);
                 if (Settings.CheckUpdates && (due || packMissing))

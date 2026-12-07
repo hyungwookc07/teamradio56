@@ -69,6 +69,14 @@ namespace TeamRadio56.SimHub
         private int _updRefreshQueued;
         // 보던 탭 — 언어를 바꿔 화면을 다시 그려도 그 탭에 남게
         private int _tab;
+        private TabControl _tabs;
+        private TabItem _updTab;
+        // 팀라디오 탭 — 꺼져 있으면 설정 대신 짧은 안내만
+        private StackPanel _radioBody;
+        private TextBlock _radioOffNote;
+        // 팀라디오를 켠 뒤 음성 팩이 없으면 받을지 한 번 묻는다 (확인 결과가 없으면 먼저 확인)
+        private bool _offerPack;
+        private bool _offerPackChecked;
 
         public SettingsControl(Nightshift plugin)
         {
@@ -208,7 +216,9 @@ namespace TeamRadio56.SimHub
             };
             tabs.Items.Add(Tab(L("sec_status"), BuildStatusTab));
             tabs.Items.Add(Tab(L("tab_radio"), BuildRadioTab));
-            tabs.Items.Add(Tab(L("tab_update"), BuildUpdate));
+            _updTab = Tab(L("tab_update"), BuildUpdate);
+            tabs.Items.Add(_updTab);
+            _tabs = tabs;
             tabs.SelectedIndex = Math.Max(0, Math.Min(_tab, tabs.Items.Count - 1));
             // 탭 안의 콤보도 SelectionChanged를 올려 보낸다 — 탭 자신의 것만 기억한다
             tabs.SelectionChanged += (s, e) =>
@@ -266,23 +276,45 @@ namespace TeamRadio56.SimHub
             box.Children.Add(buttons);
         }
 
-        /// <summary>팀라디오 탭 — 모듈 스위치, 무전 상태, 무전 설정 전부.</summary>
+        /// <summary>팀라디오 탭 — 모듈 스위치, 무전 상태, 무전 설정 전부. 꺼져 있으면 스위치와 안내만.</summary>
         private void BuildRadioTab(StackPanel root)
         {
             // 끄면 엔진·음성 워커를 내린다 — 보이스 워커 정지(최대 10초)를 기다리므로 UI 스레드 밖에서
             StackPanel on = Row(root, L("row_radio_on"), MakeCheck(S.RadioEnabled, v =>
             {
+                ShowRadioBody(v);
+                // 켜면 음성 팩이 없을 때 받을지 묻는다 — 엔진이 팩 상태를 읽은 뒤 RefreshUpdate에서
+                _offerPack = v;
+                _offerPackChecked = false;
                 InBackground(() => _plugin.SetRadioEnabled(v));
             }), L("hint_radio_on"));
             on.Margin = new Thickness(0, 12, 0, 3);
 
-            BuildRadioStatus(root);
-            BuildEngine(root);
-            BuildVoice(root);
-            BuildChatter(root);
-            BuildTraffic(root);
-            BuildReports(root);
-            BuildBehaviour(root);
+            _radioOffNote = new TextBlock
+            {
+                Text = L("radio_off_note"),
+                Foreground = Fg,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 6, 0, 0),
+            };
+            root.Children.Add(_radioOffNote);
+
+            _radioBody = new StackPanel();
+            root.Children.Add(_radioBody);
+            BuildRadioStatus(_radioBody);
+            BuildEngine(_radioBody);
+            BuildVoice(_radioBody);
+            BuildChatter(_radioBody);
+            BuildTraffic(_radioBody);
+            BuildReports(_radioBody);
+            BuildBehaviour(_radioBody);
+            ShowRadioBody(S.RadioEnabled);
+        }
+
+        private void ShowRadioBody(bool on)
+        {
+            SetVisible(_radioBody, on);
+            SetVisible(_radioOffNote, !on);
         }
 
         private void BuildRadioStatus(StackPanel root)
@@ -529,16 +561,67 @@ namespace TeamRadio56.SimHub
 
         private void ConfirmInstallAudio()
         {
+            ConfirmAudio(L("upd_confirm_audio"), false);
+        }
+
+        /// <summary>
+        /// 음성 팩을 받을지 묻고 받는다. format: {0} 팩 이름, {1} 크기 문구.
+        /// showProgress면 받기 시작할 때 진행률과 [취소]가 있는 업데이트 탭으로 옮긴다.
+        /// </summary>
+        private void ConfirmAudio(string format, bool showProgress)
+        {
             UpdateController u = _plugin.Updater;
             UpdateState st = u != null ? u.State : null;
             if (st == null || !st.CanInstallAudio)
                 return;
             long size = st.Check.Latest.AudioTotalSize;
-            string text = string.Format(L("upd_confirm_audio"), st.Check.Latest.AudioPack,
+            string text = string.Format(format, st.Check.Latest.AudioPack,
                 size > 0 ? string.Format(L("upd_confirm_size"), FormatBytes(size)) : "");
-            if (Confirm(text))
-                u.StartInstallAudio();
+            if (Confirm(text) && u.StartInstallAudio() && showProgress && _tabs != null && _updTab != null)
+                _tabs.SelectedItem = _updTab;
             RefreshUpdate();
+        }
+
+        /// <summary>
+        /// 팀라디오를 켠 뒤 음성 팩이 없으면 받을지 한 번 묻는다. 켜기(백그라운드)가 끝나 엔진이 팩
+        /// 상태를 읽을 때까지, 확인 결과가 없으면 확인이 끝날 때까지 기다린다. 받을 팩이 없거나
+        /// 확인이 실패하면 묻지 않고 맨 위 빨간 안내와 업데이트 탭에 맡긴다.
+        /// </summary>
+        private void MaybeOfferPack(UpdateController u, UpdateState st)
+        {
+            if (!_offerPack)
+                return;
+            if (u == null || st == null)
+            {
+                _offerPack = false;
+                return;
+            }
+            if (S == null || !S.RadioEnabled)
+                return;   // 아직 켜는 중 (끄면 스위치가 _offerPack을 내린다)
+            Nightshift.VoiceInfo info = _plugin.CurrentVoiceInfo();
+            if (info == null)
+                return;   // 엔진이 아직 뜨지 않았다
+            if (info.PackUsable)
+            {
+                _offerPack = false;
+                return;
+            }
+            if (st.Busy)
+                return;   // 확인·설치 중
+            if (st.CanInstallAudio)
+            {
+                _offerPack = false;
+                // 타이머 틱 안에서 모달 창을 열지 않게 — 이번 갱신이 끝난 뒤에
+                Dispatcher.BeginInvoke(new Action(() => ConfirmAudio(L("radio_pack_confirm"), true)));
+                return;
+            }
+            if (st.Check == null && !_offerPackChecked)
+            {
+                _offerPackChecked = true;
+                u.StartCheck();
+                return;
+            }
+            _offerPack = false;
         }
 
         private bool Confirm(string text)
@@ -615,8 +698,7 @@ namespace TeamRadio56.SimHub
                         connected ? Ok : Off);
                 bool sourceWarn;
                 SetText(_source, SourceLine(out sourceWarn), sourceWarn ? Off : Dim);
-                // 팀라디오를 끄면 엔진 상태 대신 꺼져 있다고 (엔진이 없어 마지막 상태가 남아 있다)
-                SetText(_status, S != null && !S.RadioEnabled ? L("radio_off_status") : _plugin.StatusText ?? "", Fg);
+                SetText(_status, _plugin.StatusText ?? "", Fg);
 
                 bool voiceWarn;
                 string voiceLines = VoiceLines(out voiceWarn);
@@ -698,6 +780,12 @@ namespace TeamRadio56.SimHub
             return sb.ToString();
         }
 
+        /// <summary>팀라디오가 켜져 있나 — 꺼져 있으면 음성 팩 안내·버튼을 숨긴다.</summary>
+        private bool RadioOn
+        {
+            get { return S == null || S.RadioEnabled; }
+        }
+
         /// <summary>음성 팩이 없어(또는 설치가 끊겨) 이번 세션이 무음인가 — 상단 배너용.</summary>
         private bool PackMissing()
         {
@@ -759,6 +847,8 @@ namespace TeamRadio56.SimHub
                 SetText(_updStatus, L("upd_unavailable"), Off);
                 _btnUpdCheck.IsEnabled = _btnUpdPlugin.IsEnabled = _btnUpdAudio.IsEnabled = false;
                 _btnUpdCancel.Visibility = Visibility.Collapsed;
+                SetVisible(_btnUpdAudio, RadioOn);
+                MaybeOfferPack(u, st);
                 bool noPack = PackMissing();
                 SetText(_updBanner, noPack ? L("pack_missing_banner") : "", Off);
                 _updBanner.Visibility = noPack ? Visibility.Visible : Visibility.Collapsed;
@@ -783,8 +873,12 @@ namespace TeamRadio56.SimHub
             SetText(_updVersions, versions,
                     check != null && check.PluginUpdateAvailable && !st.RestartPending ? Accent : Fg);
 
+            // 팀라디오가 꺼져 있으면 음성 팩은 받을 일이 없다 — 켤 때 묻는다
+            bool radioOn = RadioOn;
             string audio;
-            if (check == null)
+            if (!radioOn)
+                audio = L("upd_audio_radio_off");
+            else if (check == null)
                 audio = L("upd_audio_unknown");
             else if (!check.Latest.HasAudioPack)
                 audio = string.Format(L("upd_audio_none_in_release"), PackName(check.InstalledAudioPack));
@@ -797,7 +891,7 @@ namespace TeamRadio56.SimHub
             }
             else
                 audio = string.Format(L("upd_audio_same"), check.Latest.AudioPack);
-            SetText(_updAudio, audio, check != null && check.AudioUpdateAvailable ? Accent : Fg);
+            SetText(_updAudio, audio, !radioOn ? Dim : check != null && check.AudioUpdateAvailable ? Accent : Fg);
 
             // 상태 줄: 진행 중 > 실패 > 완료 안내
             string status = "";
@@ -840,7 +934,9 @@ namespace TeamRadio56.SimHub
             _btnUpdCheck.IsEnabled = !st.Busy;
             _btnUpdPlugin.IsEnabled = st.CanInstallPlugin;
             _btnUpdAudio.IsEnabled = st.CanInstallAudio;
+            SetVisible(_btnUpdAudio, radioOn);
             _btnUpdCancel.Visibility = st.CanCancel ? Visibility.Visible : Visibility.Collapsed;
+            MaybeOfferPack(u, st);
 
             // 상단 배너 — 업데이트 섹션이 화면 맨 아래라 놓치지 않게
             string banner = null;
@@ -863,7 +959,7 @@ namespace TeamRadio56.SimHub
             }
             else if (check != null && check.PluginUpdateAvailable)
                 banner = string.Format(L("upd_banner_new"), check.Latest.Version);
-            else if (check != null && check.AudioUpdateAvailable)
+            else if (radioOn && check != null && check.AudioUpdateAvailable)
                 banner = L("upd_banner_audio");
             SetText(_updBanner, banner ?? "", bannerBrush);
             _updBanner.Visibility = banner != null ? Visibility.Visible : Visibility.Collapsed;

@@ -119,7 +119,8 @@ as well.
 The radio now lives in **Nightshift**, the SimHub plugin of the Nightshift
 dashboard series. Earlier versions showed it as **teamradio56**; after updating,
 SimHub sees a new plugin and asks once more whether to enable it. The files keep
-their names, and your settings carry over.
+their names, and your settings carry over, team radio staying on. A fresh install
+starts with team radio off (see [First run](#first-run)).
 
 ### Optional: rF2 Shared Memory Map Plugin
 
@@ -196,13 +197,15 @@ only.
 
 1. **Switch the settings screen to English.** It opens in Korean. Use the
    language dropdown at the top (it shows **한국어**) and pick **English**.
-2. **Install the voice pack.** Until you do, a red banner at the top says
-   there is no voice pack, and every call appears as a subtitle only, with no
-   sound. Open the **Updates** tab and press **[Update voice pack]**, then
-   confirm. If the button is greyed out, press **[Check for updates]** first.
-   The download is under 200 MB. You can watch the progress or **[Cancel]**.
-   When it finishes, the radio switches over by itself, with no restart
-   needed.
+2. **Turn on team radio and get the voice pack.** A fresh install starts with
+   team radio off. On the **Team radio** tab, tick **Team radio on**; a few
+   seconds later it asks whether to download the voice pack. Answer **Yes** and
+   it moves to the **Updates** tab and starts. The download is under 200 MB.
+   You can watch the progress or **[Cancel]**. When it finishes, the radio
+   switches over by itself, with no restart needed. Until then, a red banner at
+   the top says there is no voice pack, and every call appears as a subtitle
+   only, with no sound. To get it later, press **[Update voice pack]** on the
+   **Updates** tab (press **[Check for updates]** first if it is greyed out).
 3. **Check the sound.** Press **[Test speak]** under **Radio status** on the
    **Team radio** tab. You
    should hear *"Box box, box box."* in your default Windows audio device.
@@ -256,7 +259,7 @@ explanation.
 | Section | Setting | Default | What it does |
 |---|---|---|---|
 | **Status** tab: **Connection** | [Open log], [Open settings file] | | Which shared memory it reads; the log file, the settings file. |
-| **Team radio** tab | Team radio on | on | Off = no radio engine and no sound. Overlay properties such as the spotter and positions still update. |
+| **Team radio** tab | Team radio on | off on a fresh install (on after an update) | Turning it on offers to download the voice pack if there is none. Off = no radio engine and no sound; the radio settings below and the voice pack button on the Updates tab are hidden. Overlay properties such as the spotter and positions still update. |
 | **Radio status** | [Test speak] | | Sound check; the last calls. |
 | **Engine** | Voice pack folder | empty | Leave empty to find the voice pack automatically. |
 | | [Restart engine] | | Applies changed settings. |
@@ -309,7 +312,7 @@ says "no voice pack — silent", press **[Update voice pack]**.
 **[Test speak] works, but the radio is silent on track.**
 Check that **Team radio on** at the top of the **Team radio** tab and
 **Voice output** (under **Voice**) are both ticked. [Test speak] plays even
-when they are off.
+when Voice output is off.
 
 **The lamp stays on "○ waiting for game".**
 LMU isn't sharing its data yet. Check that **Settings → Gameplay → Enable

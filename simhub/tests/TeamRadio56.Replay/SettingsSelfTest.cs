@@ -112,6 +112,7 @@ namespace TeamRadio56.Replay
 
                 PluginSettings none = SettingsStore.Load(Path.Combine(dir, "missing.txt"));
                 check(none != null && none.VoiceEnabled && none.UiLanguage == "ko", "파일 없음 → 기본값");
+                check(none != null && !none.RadioEnabled, "파일 없음(새 설치) → 팀라디오 꺼짐");
             }
             finally
             {

@@ -27,7 +27,11 @@ namespace TeamRadio56.Core.Config
         public string UiLanguage { get; set; } = "ko";
 
         // -- 모듈 --------------------------------------------------------
-        /// <summary>팀라디오 모듈 — 끄면 무전 엔진·음성 워커를 띄우지 않는다.</summary>
+        /// <summary>
+        /// 팀라디오 모듈 — 끄면 무전 엔진·음성 워커를 띄우지 않는다. 설정 파일에 키가 없으면 켬
+        /// (teamradio56에서 올라온 사용자). 설정 파일이 아예 없는 새 설치는 꺼짐으로 시작한다
+        /// (<see cref="SettingsStore.Load(string)"/>) — 무전과 음성 팩은 사용자가 켤 때 들인다.
+        /// </summary>
         public bool RadioEnabled { get; set; } = true;
 
         // -- 음성 --------------------------------------------------------
@@ -131,7 +135,9 @@ namespace TeamRadio56.Core.Config
             {
                 if (!File.Exists(path))
                 {
-                    FileLog.Info("설정 파일 없음 — 기본값 사용 (" + path + ")");
+                    // 새 설치 — 팀라디오는 사용자가 켤 때까지 꺼 둔다 (켜면 음성 팩을 받을지 묻는다)
+                    settings.RadioEnabled = false;
+                    FileLog.Info("설정 파일 없음 — 새 설치로 보고 기본값 사용, 팀라디오 꺼짐 (" + path + ")");
                     return settings;
                 }
 
