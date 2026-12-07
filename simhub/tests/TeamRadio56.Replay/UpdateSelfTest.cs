@@ -240,9 +240,16 @@ namespace TeamRadio56.Replay
                   "latest 매니페스트 URL");
             Check(svc.AssetUrl("v0.16.0", "a.zip")
                   == "https://github.com/hyungwookc07/teamradio56/releases/download/v0.16.0/a.zip", "자산 URL");
-            Check(new UpdateService(new FakeDownloader()).LatestManifestUrl
-                  == "https://github.com/hyungwookc07/teamradio56/releases/latest/download/teamradio56-release.txt",
-                  "기본 저장소 URL");
+            // 기본은 사이트 주소 — 사이트 워커가 같은 경로의 GitHub 릴리스로 넘긴다 (simrut public/_worker.js)
+            var site = new UpdateService(new FakeDownloader());
+            Check(site.LatestManifestUrl
+                  == "https://simracing-utils.pages.dev/nightshift/releases/latest/download/teamradio56-release.txt",
+                  "기본 확인 주소 = 사이트");
+            Check(site.AssetUrl("audio-kokoro-v017", "teamradio56_kokoro_v017_1of8.zip")
+                  == "https://simracing-utils.pages.dev/nightshift/releases/download/audio-kokoro-v017/teamradio56_kokoro_v017_1of8.zip",
+                  "사이트 주소의 자산 URL (음성 팩도 같은 길)");
+            Check(UpdateService.GitHubReleasesUrl == "https://github.com/hyungwookc07/teamradio56/releases",
+                  "파일이 있는 곳 = GitHub 릴리스");
         }
 
         // -- sha256 --------------------------------------------------------
@@ -913,7 +920,14 @@ namespace TeamRadio56.Replay
                         lock (agents) agents.Add(ctx.Request.UserAgent ?? "");
                         string path = ctx.Request.Url.AbsolutePath;
                         HttpListenerResponse r = ctx.Response;
-                        if (path == "/latest/download/teamradio56-release.txt")
+                        if (path.StartsWith("/nightshift/releases/", StringComparison.Ordinal))
+                        {
+                            // 사이트 워커처럼 — 같은 경로의 "GitHub 릴리스"로 넘긴다 (거기서 다시 objects로)
+                            r.StatusCode = 302;
+                            r.RedirectLocation = prefix + path.Substring("/nightshift/releases/".Length);
+                            r.Close();
+                        }
+                        else if (path == "/latest/download/teamradio56-release.txt")
                         {
                             r.StatusCode = 302;
                             r.RedirectLocation = prefix + "objects/manifest";
@@ -971,6 +985,17 @@ namespace TeamRadio56.Replay
                 Check(File.Exists(dest) && Sha256Util.OfFile(dest) == Sha256Util.OfBytes(blob), "파일 다운로드 내용 일치");
                 Check(lastDone == blob.Length && lastTotal == blob.Length, "다운로드 진행률 끝값");
                 Check(!File.Exists(dest + ".part"), ".part 정리");
+
+                // 사이트 주소 → GitHub 릴리스 → 파일: 넘김 두 번 (기본 확인 주소가 사이트라 실제로 이 길이다)
+                text = http.DownloadText(root + "/nightshift/releases/latest/download/teamradio56-release.txt",
+                                         CancellationToken.None);
+                Check(text == "format=1\nversion=0.16.0\n", "사이트 주소 → GitHub → 매니페스트 (넘김 두 번)");
+                string viaSite = Path.Combine(dir, "site-blob.zip");
+                http.DownloadFile(root + "/nightshift/releases/download/v1/blob.zip", viaSite, null, CancellationToken.None);
+                Check(File.Exists(viaSite) && Sha256Util.OfFile(viaSite) == Sha256Util.OfBytes(blob),
+                      "사이트 주소 → GitHub → 자산 (넘김 두 번, 내용 일치)");
+                Throws(UpdateErrorKind.NotFound, () => http.DownloadText(root + "/nightshift/releases/missing",
+                    CancellationToken.None), "사이트 주소로 넘긴 곳이 404 → NotFound");
 
                 Throws(UpdateErrorKind.NotFound, () => http.DownloadFile(root + "/missing", Path.Combine(dir, "m.zip"),
                     null, CancellationToken.None), "HTTP 404");

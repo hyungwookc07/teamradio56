@@ -401,8 +401,9 @@ runs while you drive.
 - Your telemetry stays on your PC. Nothing about your driving is sent
   anywhere.
 - The only time the plugin goes online is the update check and downloads.
-  It reads a small text file from this project's GitHub Releases and, when you
-  press an update button, downloads the plugin or voice pack from there. No
+  It reads a small text file through the simrut site (`simracing-utils.pages.dev`)
+  and, when you press an update button, downloads the plugin or voice pack. The
+  site only redirects to this project's GitHub Releases, where the files are. No
   account or login is used.
 - Untick **Check on startup** and it never goes online unless you press a
   button.

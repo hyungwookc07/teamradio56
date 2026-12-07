@@ -56,7 +56,16 @@ namespace TeamRadio56.Core.Update
     /// </summary>
     public sealed class UpdateService
     {
-        public const string DefaultReleasesUrl = "https://github.com/hyungwookc07/teamradio56/releases";
+        /// <summary>
+        /// 업데이트 확인 주소 — simrut 사이트. 사이트 워커가 같은 경로의 GitHub 릴리스
+        /// (<see cref="GitHubReleasesUrl"/>)로 302 넘겨준다: 파일은 GitHub 에 두고(백신 검사·빌드 출처 증명,
+        /// 음성 팩은 사이트의 파일 크기 한도를 넘는다) 사용자와 플러그인은 사이트 주소만 쓴다
+        /// (docs/NIGHTSHIFT.md "배포"). 이 주소를 바꾸면 게시 preflight 가 새 주소에서 최신 매니페스트가
+        /// 나오는지 확인한다 — 사이트에 경로가 없으면 그 버전은 업데이트를 영영 못 받는다.
+        /// </summary>
+        public const string DefaultReleasesUrl = "https://simracing-utils.pages.dev/nightshift/releases";
+        /// <summary>파일이 실제로 있는 곳 — 사이트가 넘겨주는 대상.</summary>
+        public const string GitHubReleasesUrl = "https://github.com/hyungwookc07/teamradio56/releases";
         public const string WorkDirName = "teamradio56_update";
         public static readonly TimeSpan CheckInterval = TimeSpan.FromDays(1);
 

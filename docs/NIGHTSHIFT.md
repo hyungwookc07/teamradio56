@@ -132,7 +132,31 @@ PC 에서 확인할 것:
 
 ### Update
 
-그대로. 매니페스트에서 DLL 목록을 읽게 바꾸는 일은 DLL 을 늘리거나 이름을 바꿀 일이 생길 때 한다.
+확인 주소만 바꿨다: GitHub 릴리스 대신 simrut 사이트의 `/nightshift/releases` (아래 "배포"). 매니페스트
+형식과 교체 방식은 그대로다. 매니페스트에서 DLL 목록을 읽게 바꾸는 일은 DLL 을 늘리거나 이름을 바꿀 일이
+생길 때 한다.
+
+## 배포 — simrut 이 입구
+
+사람도 플러그인도 simrut 주소만 쓴다. 파일은 이 저장소의 GitHub 릴리스에 그대로 둔다. 릴리스마다 Defender
+검사와 빌드 출처 증명이 붙고, 음성 팩(약 190 MB)은 Cloudflare Pages 의 파일당 25 MiB 한도를 넘는다. 사이트
+워커(simrut `site/public/_worker.js`)가 GitHub 으로 넘긴다:
+
+| 주소 (`https://simracing-utils.pages.dev`) | 넘기는 곳 |
+| --- | --- |
+| `/nightshift/download` | 최신 매니페스트의 플러그인 zip (못 읽으면 GitHub 최신 릴리스 화면) |
+| `/nightshift/test` | 테스트 빌드(프리릴리스 `nightshift-test`)의 zip. 없으면 404 |
+| `/nightshift/releases/…` | GitHub 릴리스의 같은 경로. 업데이터의 확인 주소 (`UpdateService.DefaultReleasesUrl`) |
+
+- **기존 teamradio56 사용자**: 옛 업데이터는 GitHub `releases/latest` 를 본다. 파일이 계속 거기 있으니 첫
+  Nightshift 릴리스를 그대로 받고, 그 뒤로는 새 업데이터가 사이트 주소를 본다.
+- **순서**: 사이트 주소를 쓰는 버전을 게시하기 전에 simrut 의 워커가 main 에 들어가 배포돼 있어야 한다.
+  release preflight 가 사이트에서 GitHub 의 latest 매니페스트가 그대로 나오는지 보고, 아니면 게시를 멈춘다.
+- **테스트 빌드**: Actions → release → Run workflow 에서 `test_build` 를 켠다 (아무 브랜치). 같은 관문을 지난
+  파일이 프리릴리스 `nightshift-test` 를 덮어쓴다. PC 에서는 `/nightshift/test` 로 받는다 (git·로그인 불필요).
+- **릴리스 때**: simrut 의 팀라디오 안내 페이지를 Nightshift 로 고치고 받기 버튼을 `/nightshift/download` 로.
+- 도메인을 바꾸면 업데이터 주소가 바뀌는 것이라, 옛 도메인을 계속 살려 두거나 옛 주소를 쓰는 버전이 다
+  사라질 때까지 넘김을 유지해야 한다.
 
 ## 이름
 
@@ -155,8 +179,9 @@ PC 에서 확인할 것:
   기존 사용자에게 자동으로 가지 않는다. 바꾸려면 먼저 매니페스트에서 DLL 목록을 읽는 업데이터를 한 번 낸다.
 - **설정 파일, 로그, 뮤텍스, 음성 팩 표식도 그대로 둔다** (`teamradio56.settings.txt`, `teamradio56.log`,
   `Local\teamradio56-plugin`, `teamradio56_audio_pack.txt`). 바꿔서 얻는 것이 없고 기존 설정이 끊긴다.
-- **저장소 이름**(nightshift 로 바꿀지)은 미정. GitHub 은 옛 주소를 새 주소로 넘겨 주므로
-  `UpdateService.DefaultReleasesUrl` 은 그대로 동작한다. 다만 옛 이름으로 새 저장소를 만들면 그 넘김이 끊긴다.
+- **저장소 이름**(nightshift 로 바꿀지)은 미정. GitHub 은 옛 주소를 새 주소로 넘겨 주므로 사이트 워커의
+  GitHub 주소와 이미 게시된 버전의 업데이터(GitHub 주소를 본다)는 그대로 동작한다. 다만 옛 이름으로 새 저장소를
+  만들면 그 넘김이 끊긴다. 바꾸면 워커의 `NS_RELEASES` 와 `UpdateService.GitHubReleasesUrl` 도 고친다.
 
 ## 순서
 

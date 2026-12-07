@@ -139,7 +139,9 @@ dotnet build -c Release -p:SimHubPath="D:\SimHub"
 ## 업데이트 (설정 화면에서 — 사용자)
 
 0.16부터 플러그인이 **GitHub 릴리스에서 직접 업데이트**한다. 저장소·빌드 도구가
-필요 없다.
+필요 없다. Nightshift 부터는 확인 주소가 simrut 사이트(`simracing-utils.pages.dev/nightshift/releases`)다 —
+사이트 워커가 같은 경로의 GitHub 릴리스로 넘겨주므로 받는 파일은 그대로 GitHub 릴리스의 것이다
+(`docs/NIGHTSHIFT.md` 의 "배포").
 
 1. SimHub → Nightshift 설정 화면의 **업데이트** 탭
 2. **[업데이트 확인]** → 현재 버전 / 최신 버전, 설치된 음성 팩 / 최신 음성 팩이 보인다
@@ -160,8 +162,10 @@ dotnet build -c Release -p:SimHubPath="D:\SimHub"
 **안에서 일어나는 일**
 
 - 릴리스마다 붙는 `teamradio56-release.txt`(버전, zip 이름, sha256)를
-  `https://github.com/hyungwookc07/teamradio56/releases/latest/download/` 에서 받는다.
-  GitHub API·로그인을 쓰지 않으므로 호출 제한도 없다.
+  `https://simracing-utils.pages.dev/nightshift/releases/latest/download/` 에서 받는다 (사이트가
+  `https://github.com/hyungwookc07/teamradio56/releases/latest/download/` 로 넘긴다. 0.20.x 까지는 GitHub
+  주소를 바로 썼다). GitHub API·로그인을 쓰지 않으므로 호출 제한도 없다. zip·음성 팩도 같은 식으로
+  `…/nightshift/releases/download/<태그>/<파일>` → GitHub 릴리스.
 - 플러그인: zip 받기 → **sha256 검증** → 두 DLL이 다 있는지 확인 → 작업 폴더에 풀기 →
   실행 중인 `TeamRadio56.*.dll`을 `.old`로 **이름만 바꾸고**(로드된 DLL은 덮어쓸 수는
   없어도 이름은 바꿀 수 있다) 새 DLL을 넣는다. 중간에 하나라도 실패하면 바꾼 이름을
@@ -272,7 +276,10 @@ git push origin v0.17.1
    맞는지 본다. 기술자 tag가 `audio-<pack>`이 아니거나 멘트 집합이 다르면 **새 팩이 필요** — 새
    ID는 숫자 꼬리 +1(`kokoro-v015` → `kokoro-v016`, 이미 공개된 ID는 건너뜀). 기술자가 가리키는
    `audio-<pack>` 릴리스가 없거나 초안이면(preflight의 읽기 토큰엔 초안이 안 보여 둘을 가르지
-   못한다), 또는 공개된 팩의 자산이 기술자와 다르면 새 팩을 렌더하지 않고 실패
+   못한다), 또는 공개된 팩의 자산이 기술자와 다르면 새 팩을 렌더하지 않고 실패. 마지막으로 이 버전의
+   업데이터 확인 주소(`UpdateService.DefaultReleasesUrl` — simrut 사이트의 `/nightshift/releases`)에서
+   GitHub의 `releases/latest` 매니페스트가 그대로 나오는지 본다. 사이트 워커가 배포되지 않았으면 게시
+   실행은 실패, dry run은 경고 (GitHub latest에 매니페스트가 없으면 비교할 것이 없어 건너뜀)
 2. **gates** — `build-check.sh` + `replay-check.sh` (`TEAMRADIO56_STRICT=1`)
 3. **audio** (새 팩이 필요할 때만) — `audio-pack.yml`을 불러 렌더 → **Microsoft Defender 검사**
    (scan 잡, Windows — 팩을 공개하기 **전**, 위협·검사기 이상이면 여기서 멈춰 팩 릴리스도 기술자
@@ -338,6 +345,20 @@ Run workflow의 `simhub_version`으로 (새 버전은 zip sha256을 경고로 �
 `install-simhub.ps1` 표에 더한다). `dry_run`을 끄면 main에서 태그 push 없이 게시한다 (태그는
 GitHub이 그 커밋에 만든다, `notes`가 변경 사항, 같은 태그가 있으면 거부).
 
+**Nightshift 테스트 빌드**: 정식 릴리스 전에 PC(git·GitHub 로그인 없음)에서 받아 보는 빌드.
+Actions → release → Run workflow에서 브랜치를 고르고 **`test_build`를 켠다** (`dry_run`은 켠 채로 —
+끄면 preflight가 거부한다). 아무 브랜치여도 되고 게시된 최신과 버전을 비교하지 않는다. dry run과 같은
+관문(gates → Windows 빌드·Defender 검사 → verify-artifact → attest)을 지난 파일을 **publish-test** 잡이
+`.github/scripts/publish-test.sh`로 **프리릴리스 `nightshift-test`** 하나에 올린다 — 지난 테스트 빌드를
+지우고(프리릴리스일 때만, 태그까지) 이 커밋에 다시 만든다. latest가 아니라 사용자 업데이터와 정식 게시의
+버전 비교에 걸리지 않는다. Defender 보고서는 정식 게시처럼 음성 팩 검사까지 요구한다. PC에서는
+**`https://simracing-utils.pages.dev/nightshift/test`** 가 이 릴리스의 zip을 낸다 (사이트 워커가 매니페스트의
+`plugin_asset`을 읽어 넘긴다). 매니페스트는 빌드한 그대로라 `tag=v<버전>`이다. 그래서 테스트 빌드의
+플러그인으로 [업데이트 확인]을 하면 latest와 비교한다. 멘트 집합이 바뀐 커밋이면 지금 음성 팩으로
+빌드하므로 새 문장은 자막만 나간다. 승인 환경(`release`)은 쓰지 않는다 — 사용자에게 가는 길이 아니고,
+쓰기 권한(`contents: write`)은 이 잡에만 있다. 직렬화 그룹은 정식 게시와 따로다
+(`release-publish-test`).
+
 **캐시**: SimHub 설치본과 코코로 모델은 Actions 캐시에 둔다. 캐시는 ref별이라 태그 실행이
 저장한 캐시는 다음 태그가 못 쓴다 — main에서 한 번 dry run을 돌려 데워 두면 이후 태그는
 main 캐시를 쓴다.
@@ -392,6 +413,9 @@ asset=teamradio56_kokoro_v016_1of7.zip,<sha256>,<바이트 수>
 - (선택) Environment `release`에 Required reviewers를 걸면 게시 잡마다 승인을 받는다
   (릴리스 실행 안의 음성 팩 게시도)
 - 변경 불가(immutable) 릴리스를 켜면 화면에서 만든 릴리스는 이어받지 못한다 — 태그 push로
+- simrut 사이트(Cloudflare Pages, main)에 `/nightshift/releases`·`/nightshift/test`·`/nightshift/download`
+  워커가 배포돼 있어야 한다 — 플러그인의 업데이터 확인 주소라서, 사이트 주소를 쓰는 버전의 첫 게시
+  전에 (preflight가 확인한다). 파일은 계속 이 저장소의 릴리스에 있고 사이트는 302로 넘기기만 한다
 - 빌드 출처 증명(attest 잡)은 공개 저장소에서 된다 (비공개 저장소는 GitHub Enterprise Cloud가 필요 —
   아니면 attest 잡이 실패해 게시하지 않는다)
 

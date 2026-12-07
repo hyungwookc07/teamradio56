@@ -226,6 +226,16 @@ main에 커밋한 뒤 릴리스를 채운다. 태그를 push할 수 없으면 ma
 (GitHub 화면에서 만든 릴리스면 그 릴리스와 태그를 지우고 다시 만든다). 이미 게시한 음성 팩은
 다시 렌더하지 않는다. `v0.17.0`은 손으로 만든 빈 릴리스이고 0.17.1이 첫 실제 릴리스다.
 
+사용자에게 가는 주소는 simrut 사이트다 — 받기 `simracing-utils.pages.dev/nightshift/download`, 플러그인
+업데이터의 확인 주소 `…/nightshift/releases`(`UpdateService.DefaultReleasesUrl`). 사이트 워커(simrut
+`site/public/_worker.js`)가 이 저장소의 GitHub 릴리스로 302를 돌려줄 뿐이고, 파일·백신 검사·빌드 출처
+증명은 그대로 GitHub 릴리스에 있다. 그래서 사이트 주소를 쓰는 버전을 처음 게시하기 전에 simrut 의 워커가
+main 에 들어가 배포돼 있어야 한다 (preflight가 사이트에서 latest 매니페스트가 나오는지 본다).
+
+PC에서 미리 받아 볼 **테스트 빌드**는 Actions → release → Run workflow에서 `test_build`를 켠다 (아무
+브랜치). 같은 관문을 지난 파일이 프리릴리스 `nightshift-test`를 덮어쓰고(latest 아님, 자동 업데이트에
+안 나옴), `…/nightshift/test`가 그 zip을 낸다. 자세한 것은 simhub/README.md의 같은 절.
+
 소스로 빌드해 쓰는 경우는 `update.bat` 더블클릭 (pull + 빌드 + DLL 복사).
 
 ### 게시 전 관문 — 백신 검사와 빌드 출처 증명

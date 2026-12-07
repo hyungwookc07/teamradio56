@@ -117,7 +117,7 @@ namespace TeamRadio56.SimHub
             { "recent_title", "최근 무전" },
             // -- 업데이트 --
             { "sec_update", "플러그인과 음성 팩" },
-            { "update_hint", "새 버전은 GitHub 릴리스에서 받습니다. 확인만 자동이고, 설치는 아래 버튼을 눌렀을 때만 합니다." },
+            { "update_hint", "새 버전은 simrut 사이트에서 받습니다 (파일은 GitHub 릴리스). 확인만 자동이고, 설치는 아래 버튼을 눌렀을 때만 합니다." },
             { "btn_upd_check", "업데이트 확인" },
             { "btn_upd_plugin", "플러그인 업데이트" },
             { "btn_upd_audio", "음성 팩 업데이트" },
@@ -271,7 +271,7 @@ namespace TeamRadio56.SimHub
             { "no_recent", "No recent radio" },
             { "recent_title", "Recent radio" },
             { "sec_update", "Plugin and voice pack" },
-            { "update_hint", "New versions come from GitHub Releases. Only the check is automatic; installing happens only when you press a button below." },
+            { "update_hint", "New versions come from the simrut site (files on GitHub Releases). Only the check is automatic; installing happens only when you press a button below." },
             { "btn_upd_check", "Check for updates" },
             { "btn_upd_plugin", "Update plugin" },
             { "btn_upd_audio", "Update voice pack" },

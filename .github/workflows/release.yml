@@ -1,7 +1,8 @@
 name: release
 # 플러그인 릴리스 — v* 태그 push(게시: git push로 태그를 올리거나 GitHub 화면에서 릴리스를 만들면
 # 태그가 생기며 시작), release/v<버전> 브랜치 push(게시 — 태그를 push할 수 없을 때, 태그는 게시하며
-# 생긴다), release-dry/** 브랜치 push(dry run), 수동 실행(기본 dry_run).
+# 생긴다), release-dry/** 브랜치 push(dry run), 수동 실행(기본 dry_run). 수동 실행에서 test_build를
+# 켜면 아무 브랜치의 빌드를 Nightshift 테스트 빌드(프리릴리스 nightshift-test, latest 아님)로 올린다.
 # 게시물은 이 워크플로가 Windows에서 실제 SimHub으로 만든 아티팩트 그대로다 (스텁 빌드 금지).
 # 멘트 집합이 바뀐 게시 실행은 음성 팩을 먼저 렌더·게시하고(audio 잡 → audio-pack.yml, 약 2시간)
 # 그 기술자로 빌드한다.
@@ -30,6 +31,10 @@ on:
         description: 설정 화면 '변경 사항' 한 줄 (태그 push는 주석 태그 제목)
         type: string
         default: ''
+      test_build:
+        description: Nightshift 테스트 빌드로 올리기 — 아무 브랜치, 프리릴리스 nightshift-test를 덮어씀, 자동 업데이트에 안 나옴 (dry_run은 켠 채로)
+        type: boolean
+        default: false
 permissions: {}
 # 직렬화는 게시 잡에만 건다 — 워크플로 전체에 걸면 대기 중인 태그 게시 실행이 뒤에 들어온
 # dry run에 밀려 취소된다 (그룹마다 대기 실행은 하나만 남는다)
@@ -49,6 +54,7 @@ jobs:
       tag: ${{ steps.ver.outputs.tag }}
       version: ${{ steps.ver.outputs.version }}
       publish: ${{ steps.ver.outputs.publish }}
+      test: ${{ steps.ver.outputs.test }}
       adopt: ${{ steps.ver.outputs.adopt }}
       simhub_version: ${{ steps.ver.outputs.simhub_version }}
       notes: ${{ steps.ver.outputs.notes }}
@@ -70,6 +76,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          TEST_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.test_build }}
           SIMHUB_VERSION: ${{ inputs.simhub_version || '9.13.3' }}
           NOTES_INPUT: ${{ inputs.notes }}
         run: bash .github/scripts/release-preflight.sh
@@ -327,3 +334,36 @@ jobs:
           # tag: 이미 있는 태그에 게시(빈 릴리스 이어받기 포함) / dispatch: 수동 게시·release/v* push — 태그를 만든다
           MODE: ${{ github.event_name == 'push' && github.ref_type == 'tag' && 'tag' || 'dispatch' }}
         run: bash .github/scripts/publish-release.sh
+
+  # Nightshift 테스트 빌드 — 수동 실행의 test_build(preflight가 publish=false로 둔다). 정식 게시와 같은
+  # 관문(Defender 보고서 · 사용자 흐름 재현 · 빌드 출처 증명)을 지난 파일을 프리릴리스 nightshift-test
+  # 하나에 덮어 올린다. latest가 아니라 사용자 업데이터와 정식 게시의 버전 비교에 걸리지 않는다. 사이트
+  # (simrut)의 /nightshift/test가 이 릴리스의 zip을 낸다. release 환경(승인)을 쓰지 않는다 — 사용자에게
+  # 가는 길이 아니고 기능 브랜치에서 돈다. 직렬화 그룹은 정식 게시와 따로 (같은 그룹이면 대기 중인
+  # 정식 게시가 뒤에 온 테스트 빌드에 밀려 취소될 수 있다)
+  publish-test:
+    needs: [preflight, verify-artifact, attest]
+    if: >-
+      ${{ !cancelled() && needs.verify-artifact.result == 'success' && needs.attest.result == 'success'
+      && needs.preflight.outputs.test == 'true' && needs.preflight.outputs.publish != 'true'
+      && github.repository == 'hyungwookc07/teamradio56' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: release-publish-test
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: teamradio56-release-${{ needs.preflight.outputs.version }}
+          path: dist/ci
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+        run: bash .github/scripts/publish-test.sh
