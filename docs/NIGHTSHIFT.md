@@ -121,6 +121,11 @@ simhub/src/
     경로, Pit House 의 Import 로 가져오라는 안내(같은 이름이 있으면 조용히 거부되니 먼저 지우라고), [폴더에서 보기].
   - MOZA 항목 검사: slug, 이름, 파일 이름(폴더 없는 이름, 영숫자로 시작, 영숫자·공백·`_ . ( ) -`, `.mzdash`·`.zip`,
     Windows 예약 이름 아님), sha256, 크기, 같은 호스트. SimHub 항목과 slug 가 겹치면 뺀다(화면이 slug 로 진행을 찾는다).
+- **카드 그림.** 두 목록 모두 대시마다 `shot`(사이트 meta.json 의 screenshot, PNG), `shot_sha256`, `shot_size` 를
+  싣는다(사이트 빌드가 PNG 가 아니거나 2 MiB 를 넘는 그림을 막는다). 플러그인은 목록을 받은 뒤 그림을 한 장씩
+  작업 폴더의 `shots/<sha256>.png` 로 받아 크기·해시를 확인한 것만 남기고, 받아 둔 것은 해시만 다시 본다. 목록에서
+  빠지거나 바뀐 그림 파일은 지운다. 그림은 보이는 데만 쓰므로 주소가 다른 곳이거나 해시·크기가 이상하면 항목을
+  빼지 않고 그림 없이 보인다. 카드는 왼쪽에 그림(아직 없으면 같은 크기의 빈 칸), 누르면 사이트 페이지.
 - **Nightshift 시리즈는 탭을 따로 둔다.** 사이트 meta.json 의 `"series": "nightshift"` 가 목록의 `series` 로 온다.
   **Nightshift** 탭은 그 시리즈만, **대시보드** 탭은 나머지만 보인다(탭 안은 목록 순서). 목록은 하나라서 어느
   탭을 먼저 열든 한 번 받고, [목록 새로고침]도 같은 목록을 다시 받는다. 표시용 태그("Nightshift")에 기대지
@@ -142,7 +147,7 @@ simhub/src/
 - 목록은 Nightshift·대시보드 탭 중 하나를 처음 열 때(와 [목록 새로고침]) 받는다. 시작할 때는 받지 않는다. 기기마다 어떤 대시를
   띄울지는 SimHub 에서 고른다 (공개 API 가 없다).
 - 테스트: `teamradio56-replay --dash-selftest simhub/tests/fixtures/dash_catalog_sample.json` (replay-check 가 돌린다).
-  MOZA 목록·짝, 저장(덮어쓰기, 불일치면 건드리지 않음, 남는 임시 파일 없음)도 본다.
+  MOZA 목록·짝, 저장(덮어쓰기, 불일치면 건드리지 않음, 남는 임시 파일 없음), 카드 그림(받기·해시·캐시·정리)도 본다.
   `simhub/tests/fixtures/dash_catalog_sample.json` 은 simrut 이 실제로 내는 목록의 사본이다 — 목록 형식을 넓히면 사본도 새로
   복사해 플러그인이 읽는지 본다.
 

@@ -9,6 +9,15 @@ using TeamRadio56.Core.Update;
 
 namespace TeamRadio56.Core.Dashboards
 {
+    /// <summary>대시의 그림 (사이트 meta.json 의 screenshot, PNG) — 카드에 보인다. 해시로 확인하고 캐시한다.</summary>
+    public sealed class DashShot
+    {
+        /// <summary>목록과 같은 호스트의 절대 주소.</summary>
+        public Uri Url { get; internal set; }
+        public string Sha256 { get; internal set; }
+        public long Size { get; internal set; }
+    }
+
     /// <summary>사이트 목록의 대시 하나 — 검사를 통과한 것만 만들어진다.</summary>
     public sealed class DashEntry
     {
@@ -28,6 +37,9 @@ namespace TeamRadio56.Core.Dashboards
         public string MinPlugin { get; internal set; }
         /// <summary>시리즈 이름 (소문자 한 낱말) — Nightshift 시리즈는 "nightshift". 없거나 이상하면 null (그 밖의 대시).</summary>
         public string Series { get; internal set; }
+
+        /// <summary>카드의 그림 — 없거나 이상하면 null (항목은 그대로 쓴다).</summary>
+        public DashShot Shot { get; internal set; }
 
         /// <summary>같은 배치의 MOZA 판 — 목록의 MOZA 항목과 서로를 가리킬 때만. 없으면 null.</summary>
         public MozaEntry Moza { get; internal set; }
@@ -61,6 +73,8 @@ namespace TeamRadio56.Core.Dashboards
         public string Sha256 { get; internal set; }
         public long Size { get; internal set; }
         public string Series { get; internal set; }
+        /// <summary>카드의 그림 — 없거나 이상하면 null.</summary>
+        public DashShot Shot { get; internal set; }
         /// <summary>같은 배치의 SimHub 판 — 서로를 가리킬 때만. 없으면 null.</summary>
         public DashEntry Simhub { get; internal set; }
 
@@ -79,6 +93,7 @@ namespace TeamRadio56.Core.Dashboards
     /// 파일 주소는 목록과 같은 scheme·호스트·포트만 — 목록이 다른 곳의 파일을 받게 하지 못한다.
     /// dashboards 는 SimHub 대시만, MOZA 대시는 따로 moza 에 있다 (그 칸을 모르는 옛 플러그인이 MOZA 파일을
     /// 설치하려 들지 않게). 같은 배치의 두 판은 SimHub 항목의 moza, MOZA 항목의 simhub 이 서로를 가리킨다.
+    /// 두 목록 모두 shot·shot_sha256·shot_size 로 카드의 그림을 싣는다 (없을 수 있다).
     /// </summary>
     public sealed class DashCatalog
     {
@@ -86,6 +101,8 @@ namespace TeamRadio56.Core.Dashboards
         public const string DefaultUrl = "https://simracing-utils.pages.dev/dashboards/catalog.json";
         /// <summary>대시 파일 하나의 상한 — 글꼴·썸네일을 넣어도 몇 MB다. 넘으면 그 항목을 뺀다.</summary>
         public const long MaxDashBytes = 64L * 1024 * 1024;
+        /// <summary>그림 하나의 상한 — 사이트 빌드가 이보다 큰 그림을 막는다 (catalog.mjs 의 SHOT_MAX).</summary>
+        public const long ShotMax = 2L * 1024 * 1024;
         /// <summary>Nightshift 시리즈의 series 값 (사이트 meta.json 의 "series").</summary>
         public const string SeriesNightshift = "nightshift";
 
@@ -303,6 +320,7 @@ namespace TeamRadio56.Core.Dashboards
                 MinPlugin = e.MinPlugin,
                 // 시리즈는 묶어 보이는 데만 쓴다 — 이상하면 항목을 빼지 않고 시리즈 없음으로
                 Series = e.Series != null && SeriesRx.IsMatch(e.Series) ? e.Series : null,
+                Shot = CheckShot(catalogUrl, e.Shot, e.ShotSha256, e.ShotSize),
                 PairSlug = e.Moza,
             };
             return null;
@@ -339,9 +357,21 @@ namespace TeamRadio56.Core.Dashboards
                 Sha256 = m.Sha256.ToLowerInvariant(),
                 Size = m.Size,
                 Series = m.Series != null && SeriesRx.IsMatch(m.Series) ? m.Series : null,
+                Shot = CheckShot(catalogUrl, m.Shot, m.ShotSha256, m.ShotSize),
                 PairSlug = m.Simhub,
             };
             return null;
+        }
+
+        /// <summary>
+        /// 그림은 보이는 데만 쓴다 — 주소가 다른 곳이거나 해시·크기가 이상하면 항목을 빼지 않고 그림 없음(null)으로.
+        /// </summary>
+        private static DashShot CheckShot(Uri catalogUrl, string url, string sha256, long size)
+        {
+            Uri abs = SameHost(catalogUrl, url);
+            if (abs == null || !Sha256Util.IsHex64(sha256) || size <= 0 || size > ShotMax)
+                return null;
+            return new DashShot { Url = abs, Sha256 = sha256.ToLowerInvariant(), Size = size };
         }
 
         /// <summary>목록 주소 기준으로 푼 절대 주소 — scheme·호스트·포트가 같을 때만, 아니면 null.</summary>
@@ -378,6 +408,9 @@ namespace TeamRadio56.Core.Dashboards
             [DataMember(Name = "min_plugin")] public string MinPlugin { get; set; }
             [DataMember(Name = "series")] public string Series { get; set; }
             [DataMember(Name = "moza")] public string Moza { get; set; }
+            [DataMember(Name = "shot")] public string Shot { get; set; }
+            [DataMember(Name = "shot_sha256")] public string ShotSha256 { get; set; }
+            [DataMember(Name = "shot_size")] public long ShotSize { get; set; }
         }
 
         [DataContract]
@@ -393,6 +426,9 @@ namespace TeamRadio56.Core.Dashboards
             [DataMember(Name = "size")] public long Size { get; set; }
             [DataMember(Name = "series")] public string Series { get; set; }
             [DataMember(Name = "simhub")] public string Simhub { get; set; }
+            [DataMember(Name = "shot")] public string Shot { get; set; }
+            [DataMember(Name = "shot_sha256")] public string ShotSha256 { get; set; }
+            [DataMember(Name = "shot_size")] public long ShotSize { get; set; }
         }
 
         [DataContract]

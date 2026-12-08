@@ -95,6 +95,8 @@ namespace TeamRadio56.SimHub
         private DashPane _nsPane;
         private DashPane _dashPane;
         private bool _dashAsked;
+        /// <summary>읽어 둔 카드 그림 — sha256 → 그림 (읽지 못했으면 null).</summary>
+        private readonly Dictionary<string, ImageSource> _shotImages = new Dictionary<string, ImageSource>();
         // 팀라디오 탭 — 꺼져 있으면 설정 대신 짧은 안내만
         private StackPanel _radioBody;
         private TextBlock _radioOffNote;
@@ -582,11 +584,11 @@ namespace TeamRadio56.SimHub
             foreach (DashEntry e in entries)
                 DashRow(pane.List, d, st, e);
             foreach (MozaEntry m in mozaOnly)
-                MozaRow(pane.List, st, m);
+                MozaRow(pane.List, d, st, m);
         }
 
         /// <summary>
-        /// 대시 하나 — 이름과 상태, 소개, 오른쪽에 [설치]·([MOZA 판 받기])·[사이트에서 보기], 진행·결과 한 줄.
+        /// 대시 하나 — 왼쪽에 그림, 오른쪽에 이름과 상태, 소개, [설치]·([MOZA 판 받기])·[사이트에서 보기], 진행·결과 한 줄.
         /// 같은 배치의 MOZA 판이 있으면 같은 카드에서 파일로 받는다. 잘린 모서리는 업데이트 있음 라임, 고친 흔적·
         /// 새 플러그인 필요 호박색, 이 대시(또는 그 MOZA 판)의 설치·저장 실패 빨강.
         /// </summary>
@@ -599,14 +601,7 @@ namespace TeamRadio56.SimHub
             bool failed = st.Error != null && st.ErrorSlug == e.Slug;
             bool mozaFailed = e.Moza != null && st.Error != null && st.ErrorSlug == e.Moza.Slug;
 
-            var body = new DockPanel();
-            var buttons = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(12, 0, -8, 0),   // 마지막 버튼의 오른쪽 여백을 칸 여백에 맡긴다
-            };
-            DockPanel.SetDock(buttons, Dock.Right);
+            var buttons = CardButtons();
             // 고친 흔적이 있는 대시는 사이트 것으로 다시 덮는다 — "다시 설치" (덮기 전에 묻는다)
             string label = status == DashStatus.UpdateAvailable ? L("btn_dash_update")
                          : status == DashStatus.Installed || status == DashStatus.Modified ? L("btn_dash_reinstall")
@@ -625,7 +620,6 @@ namespace TeamRadio56.SimHub
             Uri page = e.Page(Loc.Lang);
             if (page != null)
                 buttons.Children.Add(MakeButton(L("btn_dash_page"), () => OpenFile(page.AbsoluteUri)));
-            body.Children.Add(buttons);
 
             var info = new StackPanel();
             var nameRow = new WrapPanel();
@@ -673,6 +667,7 @@ namespace TeamRadio56.SimHub
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 4, 0, 0),
                 });
+            info.Children.Add(buttons);
 
             string note = null;
             Brush noteBrush = Dim;
@@ -698,7 +693,6 @@ namespace TeamRadio56.SimHub
                 });
             if (e.Moza != null)
                 MozaNote(info, st, e.Moza);
-            body.Children.Add(info);
 
             list.Children.Add(new CutPanel
             {
@@ -708,10 +702,105 @@ namespace TeamRadio56.SimHub
                            : status == DashStatus.UpdateAvailable ? Accent
                            : status == DashStatus.Modified || needsPlugin ? Warn
                            : null,
-                Padding = new Thickness(16, 12, 18, 14),
+                Padding = new Thickness(14, 14, 18, 14),
                 Margin = new Thickness(0, 0, 0, 10),
-                Child = body,
+                Child = CardBody(d, e.Shot, page, info),
             });
+        }
+
+        /// <summary>카드의 버튼 줄 — 소개 아래, 왼쪽부터.</summary>
+        private static StackPanel CardButtons() => new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 10, 0, 0),
+        };
+
+        /// <summary>카드 그림 칸의 크기 — 기기마다 그림 비율이 달라(아이패드 4:3, 휠 16:9, 아이폰 가로로 김) 칸 안에 맞춘다.</summary>
+        private const double ShotW = 216, ShotH = 132;
+
+        /// <summary>그림(있으면 왼쪽) + 글 칸. 목록에 그림이 없는 대시는 글만.</summary>
+        private FrameworkElement CardBody(DashController d, DashShot shot, Uri page, FrameworkElement info)
+        {
+            if (shot == null)
+                return info;
+            var body = new DockPanel();
+            FrameworkElement box = ShotBox(d, shot, page);
+            DockPanel.SetDock(box, Dock.Left);
+            body.Children.Add(box);
+            body.Children.Add(info);
+            return body;
+        }
+
+        /// <summary>
+        /// 카드의 그림 — 받아서 확인한 것이 있으면 그것, 아직이면 같은 크기의 빈 칸(그림이 와도 카드 높이가 그대로).
+        /// 누르면 사이트의 그 대시 페이지.
+        /// </summary>
+        private FrameworkElement ShotBox(DashController d, DashShot shot, Uri page)
+        {
+            var box = new Border
+            {
+                Width = ShotW,
+                Height = ShotH,
+                Background = NsTheme.Ground,
+                Margin = new Thickness(0, 0, 16, 0),
+                VerticalAlignment = VerticalAlignment.Top,
+            };
+            ImageSource img = ShotImage(d, shot);
+            if (img != null)
+            {
+                var image = new Image { Source = img, Stretch = Stretch.Uniform };
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+                box.Child = image;
+            }
+            else
+            {
+                TextBlock mark = NsTheme.Slashes(4, NsTheme.LineStrong, 18);
+                mark.HorizontalAlignment = HorizontalAlignment.Center;
+                box.Child = mark;
+            }
+            if (page != null)
+            {
+                box.Cursor = System.Windows.Input.Cursors.Hand;
+                box.MouseLeftButtonUp += (s, ev) => OpenFile(page.AbsoluteUri);
+                Tip(box, page.AbsoluteUri);
+            }
+            return box;
+        }
+
+        /// <summary>
+        /// 그림 파일을 읽어 둔다 (sha256 별로 한 번). 파일을 열어 둔 채로 두지 않는다 — 컨트롤러가 지난 그림을
+        /// 지울 수 있게. 받은 그림이 아직 없으면 null (다음에 다시 본다), 읽다 실패하면 그 그림은 다시 읽지 않는다.
+        /// </summary>
+        private ImageSource ShotImage(DashController d, DashShot shot)
+        {
+            if (_shotImages.TryGetValue(shot.Sha256, out ImageSource cached))
+                return cached;
+            string path = d.ShotPath(shot);
+            if (path == null)
+                return null;
+            ImageSource img = null;
+            try
+            {
+                var bmp = new System.Windows.Media.Imaging.BitmapImage();
+                using (var fs = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read,
+                                                         System.IO.FileShare.Read | System.IO.FileShare.Delete))
+                {
+                    bmp.BeginInit();
+                    bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                    bmp.DecodePixelWidth = (int)(ShotW * 2);   // 고해상도 화면에서도 또렷하게, 원본(2048px)보다는 작게
+                    bmp.StreamSource = fs;
+                    bmp.EndInit();
+                }
+                bmp.Freeze();
+                img = bmp;
+            }
+            catch (Exception ex)
+            {
+                FileLog.Warn("대시 그림을 읽지 못함 (" + path + "): " + ex.Message);
+            }
+            _shotImages[shot.Sha256] = img;
+            return img;
         }
 
         private void InstallDash(DashEntry e, DashStatus status)
@@ -729,26 +818,18 @@ namespace TeamRadio56.SimHub
         }
 
         /// <summary>
-        /// 짝 없는 MOZA 대시 하나 — 플러그인은 설치하지 않는다. 이름과 "MOZA Pit House용", 소개, 오른쪽에
+        /// 짝 없는 MOZA 대시 하나 — 플러그인은 설치하지 않는다. 왼쪽에 그림, 이름과 "MOZA Pit House용", 소개,
         /// [MOZA 판 받기]·[사이트에서 보기], 진행·결과 한 줄. 잘린 모서리는 저장 실패 빨강만.
         /// </summary>
-        private void MozaRow(StackPanel list, DashState st, MozaEntry m)
+        private void MozaRow(StackPanel list, DashController d, DashState st, MozaEntry m)
         {
-            var body = new DockPanel();
-            var buttons = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(12, 0, -8, 0),
-            };
-            DockPanel.SetDock(buttons, Dock.Right);
+            var buttons = CardButtons();
             var save = (Button)MakeButton(L("btn_dash_moza"), () => SaveMoza(m), true);
             save.IsEnabled = !st.Busy;
             buttons.Children.Add(save);
             Uri page = m.Page(Loc.Lang);
             if (page != null)
                 buttons.Children.Add(MakeButton(L("btn_dash_page"), () => OpenFile(page.AbsoluteUri)));
-            body.Children.Add(buttons);
 
             var info = new StackPanel();
             var nameRow = new WrapPanel();
@@ -778,17 +859,17 @@ namespace TeamRadio56.SimHub
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 4, 0, 0),
             });
+            info.Children.Add(buttons);
             MozaNote(info, st, m);
-            body.Children.Add(info);
 
             list.Children.Add(new CutPanel
             {
                 Fill = NsTheme.Panel,
                 Cut = 16,
                 CornerFill = st.Error != null && st.ErrorSlug == m.Slug ? Off : null,
-                Padding = new Thickness(16, 12, 18, 14),
+                Padding = new Thickness(14, 14, 18, 14),
                 Margin = new Thickness(0, 0, 0, 10),
-                Child = body,
+                Child = CardBody(d, m.Shot, page, info),
             });
         }
 

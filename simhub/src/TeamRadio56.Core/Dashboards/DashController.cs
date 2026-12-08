@@ -29,12 +29,15 @@ namespace TeamRadio56.Core.Dashboards
         public string SavedPath { get; internal set; }
         /// <summary>설치 기록이 있고 djson 이 DashTemplates 에 그대로 있는 대시 수 — 목록 없이도 안다 (상태 탭 요약).</summary>
         public int Installed { get; internal set; }
+        /// <summary>받아서 해시를 확인한 카드 그림 — sha256 → 파일 경로. 목록을 받은 뒤 한 장씩 늘어난다.</summary>
+        public IReadOnlyDictionary<string, string> Shots { get; internal set; }
+            = new Dictionary<string, string>();
 
         internal DashState Copy() => (DashState)MemberwiseClone();
     }
 
     /// <summary>
-    /// Dashboards 모듈 — 사이트 목록 받기, 대시 받기·확인·설치, 설치 기록, MOZA 판 받아 저장하기. 화면은
+    /// Dashboards 모듈 — 사이트 목록 받기, 대시 받기·확인·설치, 설치 기록, MOZA 판 받아 저장하기, 카드 그림 캐시. 화면은
     /// Start* 로 백그라운드에서 돌리고 Changed 를 받아 State 를 다시 그린다. 셀프테스트는 Refresh/Install/SaveMoza 를
     /// 바로 부른다.
     /// 다른 모듈을 참조하지 않는다 (Update 의 받기·해시·zip 검사만 쓴다).
@@ -42,6 +45,9 @@ namespace TeamRadio56.Core.Dashboards
     public sealed class DashController
     {
         private readonly object _gate = new object();
+        /// <summary>그림 받기는 한 번에 하나 — 목록을 두 번 받아도 같은 파일을 둘이 쓰지 않게.</summary>
+        private readonly object _shotsGate = new object();
+        private readonly string _shotsDir;
         private readonly string _templatesDir;
         private readonly string _recordPath;
         private readonly string _workDir;
@@ -54,13 +60,14 @@ namespace TeamRadio56.Core.Dashboards
 
         /// <param name="templatesDir">SimHub 의 DashTemplates 폴더</param>
         /// <param name="recordPath">설치 기록 파일 (플러그인 폴더의 nightshift_dashboards.txt)</param>
-        /// <param name="workDir">받는 동안 둘 폴더 (끝나면 받은 파일을 지운다)</param>
+        /// <param name="workDir">받는 동안 둘 폴더 (끝나면 받은 파일을 지운다). 카드 그림은 그 안의 shots 에 남긴다.</param>
         public DashController(string templatesDir, string recordPath, string workDir, IDownloader downloader,
                               Uri catalogUrl, string pluginVersion)
         {
             _templatesDir = templatesDir;
             _recordPath = recordPath;
             _workDir = workDir;
+            _shotsDir = Path.Combine(workDir, "shots");
             _downloader = downloader;
             _catalogUrl = catalogUrl;
             _pluginVersion = pluginVersion;
@@ -70,6 +77,14 @@ namespace TeamRadio56.Core.Dashboards
         public DashState State => _state;
         public string TemplatesDir => _templatesDir;
         public bool TemplatesDirExists => Directory.Exists(_templatesDir);
+
+        /// <summary>받아서 확인한 그림 파일 — 아직 없거나 받지 못했으면 null.</summary>
+        public string ShotPath(DashShot shot)
+        {
+            if (shot == null)
+                return null;
+            return _state.Shots.TryGetValue(shot.Sha256, out string path) ? path : null;
+        }
 
         /// <summary>이 대시가 이 플러그인보다 새 버전을 바라는가 (설치는 막지 않는다 — 그 칸만 - 가 된다).</summary>
         public bool NeedsNewerPlugin(DashEntry e) =>
@@ -112,7 +127,10 @@ namespace TeamRadio56.Core.Dashboards
             return true;
         }
 
-        /// <summary>목록을 받아 상태를 잰다. 실패는 State.Error 로 (예외를 던지지 않는다).</summary>
+        /// <summary>
+        /// 목록을 받아 상태를 잰다. 실패는 State.Error 로 (예외를 던지지 않는다). 목록을 받았으면 이어서 카드 그림을
+        /// 받는다 — 그동안 Busy 는 풀려 있어 설치할 수 있다.
+        /// </summary>
         public void Refresh()
         {
             DashCatalog catalog = null;
@@ -152,6 +170,104 @@ namespace TeamRadio56.Core.Dashboards
                 s.ErrorSlug = null;
                 s.Installed = installed;
             });
+            if (catalog != null)
+                FetchShots(catalog);
+        }
+
+        /// <summary>
+        /// 목록의 그림을 shots 폴더에 &lt;sha256&gt;.png 로 받아 둔다. 이미 있으면 해시만 다시 보고, 없으면 받아서 크기·
+        /// 해시를 확인한 것만 남긴다. 한 장 늘 때마다 State.Shots 를 갈아 Changed 를 낸다. 목록에 없는 그림은 지운다.
+        /// 실패는 로그만 — 그림이 없으면 카드가 그림 없이 보인다. 다른 스레드가 받고 있으면 그냥 돌아간다.
+        /// </summary>
+        internal void FetchShots(DashCatalog catalog)
+        {
+            if (!Monitor.TryEnter(_shotsGate))
+                return;
+            try
+            {
+                var want = new Dictionary<string, DashShot>(StringComparer.Ordinal);
+                foreach (DashEntry e in catalog.Entries)
+                    if (e.Shot != null)
+                        want[e.Shot.Sha256] = e.Shot;
+                foreach (MozaEntry m in catalog.Moza)
+                    if (m.Shot != null)
+                        want[m.Shot.Sha256] = m.Shot;
+                Directory.CreateDirectory(_shotsDir);
+
+                var have = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (DashShot shot in want.Values)
+                {
+                    string path = ShotFile(shot);
+                    if (File.Exists(path) && Sha256Util.FileMatches(path, shot.Sha256))
+                        have[shot.Sha256] = path;
+                }
+                PublishShots(have);
+
+                foreach (DashShot shot in want.Values)
+                {
+                    if (have.ContainsKey(shot.Sha256))
+                        continue;
+                    string path = ShotFile(shot);
+                    string tmp = path + ".download";
+                    try
+                    {
+                        _downloader.DownloadFile(shot.Url.AbsoluteUri, tmp, (done, total) =>
+                        {
+                            // 목록이 적은 크기보다 길면 끝까지 받지 않는다
+                            if (done > shot.Size || total > shot.Size)
+                                throw new UpdateException(UpdateErrorKind.Integrity, "그림이 목록의 크기보다 큼");
+                        }, CancellationToken.None);
+                        long size = new FileInfo(tmp).Length;
+                        if (size != shot.Size)
+                            throw new UpdateException(UpdateErrorKind.Integrity,
+                                "받은 그림 크기가 목록과 다름: " + size + " ≠ " + shot.Size);
+                        Sha256Util.Verify(tmp, shot.Sha256);
+                        DeleteQuietly(path);
+                        File.Move(tmp, path);
+                        have[shot.Sha256] = path;
+                        PublishShots(have);
+                    }
+                    catch (Exception ex)
+                    {
+                        UpdateException ue = UpdateException.From(ex, "대시 그림");
+                        FileLog.Warn("대시 그림을 받지 못함 (" + shot.Url.AbsoluteUri + "): " + ue.Message);
+                    }
+                    finally
+                    {
+                        DeleteQuietly(tmp);
+                    }
+                }
+
+                // 목록에서 빠졌거나 바뀐 그림 — 화면이 읽는 중이면 못 지우고, 다음에 지운다
+                foreach (string file in Directory.GetFiles(_shotsDir))
+                {
+                    string name = Path.GetFileName(file);
+                    string sha = name.EndsWith(".png", StringComparison.Ordinal) ? name.Substring(0, name.Length - 4) : null;
+                    if (sha == null || !want.ContainsKey(sha))
+                        DeleteQuietly(file);
+                }
+            }
+            catch (Exception ex)
+            {
+                FileLog.Warn("대시 그림 정리 실패: " + ex.Message);
+            }
+            finally
+            {
+                Monitor.Exit(_shotsGate);
+            }
+        }
+
+        private string ShotFile(DashShot shot) => Path.Combine(_shotsDir, shot.Sha256 + ".png");
+
+        private void PublishShots(Dictionary<string, string> have)
+        {
+            lock (_gate)
+            {
+                DashState s = _state.Copy();
+                s.Shots = new Dictionary<string, string>(have, StringComparer.Ordinal);
+                _state = s;
+            }
+            Raise();
         }
 
         /// <summary>

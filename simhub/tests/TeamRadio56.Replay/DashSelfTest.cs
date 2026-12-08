@@ -40,6 +40,7 @@ namespace TeamRadio56.Replay
                 Section("설치 기록·상태", RecordsAndStatus);
                 Section("컨트롤러 (가짜 다운로더)", Controller);
                 Section("MOZA 판 받아 저장", MozaSave);
+                Section("카드 그림 — 목록, 받기·확인·캐시", Shots);
             }
             finally
             {
@@ -229,6 +230,12 @@ namespace TeamRadio56.Replay
             Check(c.Moza.Any(m => m.IsNightshift), "사본에 Nightshift 시리즈 MOZA 대시가 있음 (Nightshift 탭에 받기 카드로)");
             foreach (DashEntry e in c.Entries.Where(x => x.Moza != null))
                 Check(e.Moza.Simhub == e, e.Slug + ": 짝인 MOZA 판이 이 대시를 가리킴");
+            // 카드 그림 (meta.json screenshot) — 사이트의 대시는 모두 그림이 있다
+            foreach (DashEntry e in c.Entries)
+                Check(e.Shot != null && e.Shot.Url.Host == CatalogUrl.Host && e.Shot.Url.AbsolutePath.EndsWith(".png"),
+                      e.Slug + ": 카드 그림 " + e.Shot?.Url);
+            foreach (MozaEntry m in c.Moza)
+                Check(m.Shot != null && m.Shot.Url.AbsolutePath.EndsWith(".png"), m.Slug + ": MOZA 카드 그림 " + m.Shot?.Url);
         }
 
         // -- 설치 ----------------------------------------------------------------
@@ -666,6 +673,103 @@ namespace TeamRadio56.Replay
                 Failures.Add(what + ": " + kind + " 기대, 실제 "
                              + (ex is UpdateException ue ? ue.Kind.ToString() : ex.GetType().Name) + " — " + ex.Message);
             }
+        }
+
+        // -- 카드 그림 -----------------------------------------------------------
+
+        private static string ShotFields(string url, string sha, long size) =>
+            ",\"shot\":\"" + url + "\",\"shot_sha256\":\"" + sha + "\",\"shot_size\":" + size;
+
+        private static void Shots()
+        {
+            // 목록 읽기 — 그림이 이상하면 항목은 남고 그림만 없다
+            DashCatalog c = DashCatalog.Parse(CatWithMoza(new[]
+                {
+                    Entry("ok", "Ok", ShaA, extra: ShotFields("/dashboards/ok/shot.png", ShaB.ToUpperInvariant(), 500)),
+                    Entry("far", "Far", ShaA, extra: ShotFields("https://evil.example/shot.png", ShaB, 500)),
+                    Entry("badsha", "BadSha", ShaA, extra: ShotFields("/dashboards/badsha/shot.png", "xyz", 500)),
+                    Entry("huge", "Huge", ShaA, extra: ShotFields("/dashboards/huge/shot.png", ShaB, DashCatalog.ShotMax + 1)),
+                    Entry("empty", "Empty", ShaA, extra: ShotFields("/dashboards/empty/shot.png", ShaB, 0)),
+                    Entry("none", "None", ShaA),
+                },
+                Moza("m", "M.mzdash", ShaA, extra: ShotFields("/dashboards/m/shot%20one.png", ShaA, 10))), CatalogUrl);
+            Check(c.Entries.Count == 6 && c.Skipped.Count == 0, "그림이 이상해도 항목은 다 남음 (뺀 것 " + c.Skipped.Count + ")");
+            DashShot ok = c.Entries[0].Shot;
+            Check(ok != null && ok.Url.AbsoluteUri == "https://simracing-utils.pages.dev/dashboards/ok/shot.png"
+                  && ok.Sha256 == ShaB && ok.Size == 500, "그림 주소는 목록 기준 절대 주소, sha256 소문자로");
+            Check(c.Entries.Skip(1).All(e => e.Shot == null), "다른 호스트·이상한 해시·너무 큼·0 바이트·없음 → 그림 없음");
+            Check(c.Moza[0].Shot != null && c.Moza[0].Shot.Url.AbsolutePath == "/dashboards/m/shot%20one.png", "MOZA 항목의 그림");
+
+            // 받기 — 해시가 맞는 것만 남고, 다시 받을 때는 바뀐 것만 받는다
+            string templates = NewDir("shot-templates");
+            string work = Path.Combine(_root, "shot-work");
+            var dl = new FakeDownloader();
+            byte[] pngA = B("PNG-A"), pngM = B("PNG-M-1"), pngBad = B("PNG-BAD"), pngBig = B("PNG-BIG-TOO-LONG");
+            string urlA = "https://simracing-utils.pages.dev/dashboards/a/shot.png";
+            string urlM = "https://simracing-utils.pages.dev/dashboards/m/shot.png";
+            string urlBad = "https://simracing-utils.pages.dev/dashboards/bad/shot.png";
+            string urlBig = "https://simracing-utils.pages.dev/dashboards/big/shot.png";
+            string urlGone = "https://simracing-utils.pages.dev/dashboards/gone/shot.png";
+            void Publish(byte[] m)
+            {
+                dl.Files[CatalogUrl.AbsoluteUri] = B(CatWithMoza(new[]
+                    {
+                        Entry("a", "A", ShaA, extra: ShotFields(urlA, Sha256Util.OfBytes(pngA), pngA.Length)),
+                        // 받은 것의 해시가 목록과 다름
+                        Entry("bad", "Bad", ShaA, extra: ShotFields(urlBad, ShaB, pngBad.Length)),
+                        // 목록이 적은 크기보다 길게 온다
+                        Entry("big", "Big", ShaA, extra: ShotFields(urlBig, Sha256Util.OfBytes(pngBig), 5)),
+                        // 서버에 없다
+                        Entry("gone", "Gone", ShaA, extra: ShotFields(urlGone, ShaA, 5)),
+                    },
+                    Moza("m", "M.mzdash", ShaA, extra: ShotFields(urlM, Sha256Util.OfBytes(m), m.Length))));
+                dl.Files[urlM] = m;
+            }
+            dl.Files[urlA] = pngA;
+            dl.Files[urlBad] = pngBad;
+            dl.Files[urlBig] = pngBig;
+            Publish(pngM);
+            string shotsDir = Path.Combine(work, "shots");
+            Directory.CreateDirectory(shotsDir);
+            File.WriteAllText(Path.Combine(shotsDir, "stray.png"), "지난 판의 남은 파일");
+            File.WriteAllText(Path.Combine(shotsDir, ShaB + ".png.download.part"), "받다 끊긴 파일");
+            var ctl = new DashController(templates, Path.Combine(templates, "rec.txt"), work, dl, CatalogUrl, "0.20.1-lite");
+            int changes = 0;
+            ctl.Changed += () => changes++;
+            ctl.Refresh();
+            DashCatalog cat = ctl.State.Catalog;
+            DashEntry a = cat.Entries.First(e => e.Slug == "a");
+            MozaEntry mz = cat.Moza[0];
+            string pathA = ctl.ShotPath(a.Shot), pathM = ctl.ShotPath(mz.Shot);
+            Check(pathA != null && File.ReadAllBytes(pathA).SequenceEqual(pngA), "SimHub 대시의 그림을 받아 둠");
+            Check(pathM != null && File.ReadAllBytes(pathM).SequenceEqual(pngM), "MOZA 대시의 그림을 받아 둠");
+            Check(ctl.State.Shots.Count == 2, "해시가 틀린 것·너무 큰 것·없는 것은 남기지 않음 (실제 " + ctl.State.Shots.Count + ")");
+            Check(ctl.ShotPath(cat.Entries.First(e => e.Slug == "bad").Shot) == null
+                  && ctl.ShotPath(cat.Entries.First(e => e.Slug == "big").Shot) == null, "실패한 그림은 경로 없음");
+            Check(Directory.GetFiles(shotsDir).Length == 2, "그림 폴더엔 확인한 두 장만 (남은 파일·받다 만 파일은 지움, 실제 "
+                  + string.Join(", ", Directory.GetFiles(shotsDir).Select(Path.GetFileName)) + ")");
+            Check(changes >= 3, "한 장 늘 때마다 Changed (실제 " + changes + "번)");
+            Check(!ctl.State.Busy && ctl.State.Error == null, "그림 실패는 목록 상태에 오류를 남기지 않음");
+
+            // 다시 받기: 바뀐 MOZA 그림만 새로 받고, 옛 그림 파일은 지운다
+            byte[] pngM2 = B("PNG-M-2");
+            Publish(pngM2);
+            int before = dl.Requests.Count(u => u == urlA);
+            ctl.Refresh();
+            string pathM2 = ctl.ShotPath(ctl.State.Catalog.Moza[0].Shot);
+            Check(dl.Requests.Count(u => u == urlA) == before, "그대로인 그림은 다시 받지 않음");
+            Check(pathM2 != null && pathM2 != pathM && File.ReadAllBytes(pathM2).SequenceEqual(pngM2), "바뀐 그림은 새로 받음");
+            Check(!File.Exists(pathM), "옛 그림 파일은 지움");
+
+            // 캐시가 깨졌으면 다시 받는다
+            File.WriteAllText(pathA, "깨진 파일");
+            ctl.Refresh();
+            Check(File.ReadAllBytes(ctl.ShotPath(a.Shot)).SequenceEqual(pngA), "해시가 안 맞는 캐시는 다시 받음");
+
+            // 오프라인이면 받아 둔 그림은 남고 (목록을 못 받으니 그림도 그대로)
+            dl.FailAll = true;
+            ctl.Refresh();
+            Check(ctl.State.Error == UpdateErrorKind.Network && ctl.ShotPath(a.Shot) != null, "오프라인이어도 받아 둔 그림 경로는 그대로");
         }
     }
 }
