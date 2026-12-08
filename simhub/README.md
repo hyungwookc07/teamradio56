@@ -603,7 +603,7 @@ Nightshift 체크. (안 뜨면 SimHub → Settings → Plugins에서 수동 활�
    틀린 것), [설치] 뒤 Dash Studio 에 대시가 바로 보이는가 아니면 SimHub 을 다시 켜야 하는가, 글꼴·썸네일이 더블클릭
    임포트와 같은가, 대시를 열기만 했는데 "고친 흔적 있음"으로 바뀌지는 않는가, 이미 임포트해 둔 대시는 "이미 있음"으로
    뜨고 [설치] 때 묻는가, Nightshift iPad·Wheel 은 Nightshift 탭에만, 나머지는 대시보드 탭에만 보이는가.
-   Nightshift Wheel 카드의 [MOZA 판 받기]: 저장 대화상자가 다운로드 폴더와 `Nightshift_FSR2.mzdash` 로 열리는가,
+   Nightshift FSR2 카드(Wheel 이 갤러리에 오르면 Wheel 카드)의 [MOZA 판 받기]: 저장 대화상자가 다운로드 폴더와 `Nightshift_FSR2.mzdash` 로 열리는가,
    저장한 파일을 Pit House 가 Import 하는가, [폴더에서 보기]가 그 파일을 고른 채 탐색기를 여는가
 11. **화면 모양**(Nightshift 테마): 바탕이 검정이고 섹션이 오른쪽 위가 잘린 칸으로 보이는가, 워드마크·큰 숫자가
    Bahnschrift 로 나오는가, 탭 머리가 회색 글에 고른 탭만 흰 글·라임 밑줄인가, 버튼(주 버튼은 라임 테두리)·스위치가

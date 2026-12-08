@@ -226,8 +226,9 @@ namespace TeamRadio56.Replay
                       && m.Url.AbsolutePath.EndsWith("/" + m.FileName), m.Slug + ": MOZA 주소와 파일 이름 " + m.Url);
                 Check(m.Page("ko") != null && m.Page("en") != null && m.Summary("ko").Length > 0, m.Slug + ": MOZA 페이지·소개");
             }
-            Check(c.Entries.Any(e => e.Moza != null && e.IsNightshift && e.Moza.IsNightshift && e.Moza.Simhub == e),
-                  "사본에 Nightshift 의 SimHub·MOZA 짝이 있음");
+            Check(c.Moza.Any(m => m.IsNightshift), "사본에 Nightshift 시리즈 MOZA 대시가 있음 (Nightshift 탭에 받기 카드로)");
+            foreach (DashEntry e in c.Entries.Where(x => x.Moza != null))
+                Check(e.Moza.Simhub == e, e.Slug + ": 짝인 MOZA 판이 이 대시를 가리킴");
         }
 
         // -- 설치 ----------------------------------------------------------------

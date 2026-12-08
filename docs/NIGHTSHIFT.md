@@ -260,8 +260,9 @@ PC 에서 확인할 것(simhub/README.md "이번 단계에서 확인할 것" 11)
    — 지난 틱을 기억하지 않는 값 셋(`Car.Class` `Fuel.Pct` `PitLimiter`)이 들어갔다. 다음은 SimHub GameData·
    GameRawData 를 Core 로 넘기는 길(가상 에너지, 다른 게임), 그다음 랩마다 재는 값(`Energy.PerLap` …).
 3. **Dashboards 모듈.** 사이트의 `catalog.json` 과 대시 탭. SimHub 용 Nightshift 휠 대시가 생기면 같이.
-   — 목록·설치·업데이트·고친 대시 묻기가 들어갔다. SimHub 휠 판(Nightshift Wheel)이 사이트에 생겼고, 그 MOZA 판
-   (Nightshift FSR2)을 같은 카드에서 파일로 받는다. PC 확인(위)이 남았고, 삭제·해상도별 판은 아직.
+   — 목록·설치·업데이트·고친 대시 묻기가 들어갔다. MOZA 판 받기도 들어갔다: 지금은 Nightshift FSR2 가 Nightshift
+   탭에 받기 카드로 나오고, SimHub 휠 판(Nightshift Wheel)이 갤러리에 오르며 짝을 적으면 그 카드로 합쳐진다.
+   PC 확인(위)이 남았고, 삭제·해상도별 판은 아직.
 4. **저장소 정리.** 파이썬 레퍼런스 앱과 음성 팩 도구를 `radio/` 아래로, `Logic/` 을 `Radio/` 로,
    README 첫 화면을 Nightshift 로. 경로를 쓰는 CI·도구(`verify/`, `tools/gen_*`, 워크플로)를 같이 고친다.
 5. (필요할 때) 매니페스트의 DLL 목록을 읽는 업데이터.

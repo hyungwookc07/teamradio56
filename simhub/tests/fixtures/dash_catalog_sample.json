@@ -65,24 +65,6 @@
    "sha256": "de6eeac5a46acee4a0f24af0bba22aa4b0efbbc0c2903f069b5827d98a3edd12",
    "size": 368111,
    "series": "nightshift"
-  },
-  {
-   "slug": "nightshift-wheel",
-   "name": "Nightshift Wheel",
-   "summary": {
-    "ko": "Nightshift FSR2 휠 화면을 SimHub 로 옮긴 판. 같은 배치와 모양을 휠·리그에 단 화면, 대시로 쓰는 폰, PC 창에 띄웁니다.",
-    "en": "The Nightshift FSR2 wheel screen for SimHub: the same layout and look on a wheel or rig screen, a phone used as a dash, or a PC window."
-   },
-   "url": "/dashboards/nightshift-wheel/Nightshift_Wheel.simhubdash",
-   "page": {
-    "ko": "/ko/dashboards/nightshift-wheel/",
-    "en": "/dashboards/nightshift-wheel/"
-   },
-   "folder": "Nightshift_Wheel",
-   "sha256": "a1e489496d8566df7e4d2fb5cf5f344ca14f857e184bc34c49fbf4d0e9dec9f9",
-   "size": 169448,
-   "series": "nightshift",
-   "moza": "nightshift-fsr2"
   }
  ],
  "moza": [
@@ -117,8 +99,7 @@
    "file": "Nightshift_FSR2.mzdash",
    "sha256": "7ba23afde3fd3de271d49cb214ebdf6fbae71324d248173fd343420c76083f3d",
    "size": 471999,
-   "series": "nightshift",
-   "simhub": "nightshift-wheel"
+   "series": "nightshift"
   },
   {
    "slug": "peugeot-9x8",
