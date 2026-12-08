@@ -460,11 +460,15 @@ if [ -n "$PWSH" ]; then
         fail=1
     fi
     # 한국어 목소리 팩 — 가짜 ko-m1 기술자(변경분 포함)를 -VoicePackDir로 주면 매니페스트에 audio_ko_m1_* 줄이
-    # 그대로 들어가고(ReleaseCheck --voice-dir가 대조), 줄 없는 ko-f4는 빠진다. 기술자와 다르면 ReleaseCheck가 거부
-    mkdir -p "$OUT/rel/vd"
-    cp voice_lines/audio_pack_ko_f4.txt "$OUT/rel/vd/"
+    # 그대로 들어가고(ReleaseCheck --voice-dir가 대조), 줄 없는 ko-f4는 빠진다. 기술자와 다르면 ReleaseCheck가 거부.
+    # 저장소 기술자의 줄(이미 낸 팩)과 무관하게 — 주석만 가져다 쓴 가짜 폴더 두 개(vd: ko-m1 팩, vd0: 팩 없음)
+    mkdir -p "$OUT/rel/vd" "$OUT/rel/vd0"
+    for vf in audio_pack_ko_m1.txt audio_pack_ko_f4.txt; do
+        grep '^#' "voice_lines/$vf" > "$OUT/rel/vd0/$vf"
+    done
+    cp "$OUT/rel/vd0/audio_pack_ko_f4.txt" "$OUT/rel/vd/"
     VSHA=$(printf ko | sha256sum | cut -d' ' -f1)
-    { cat voice_lines/audio_pack_ko_m1.txt
+    { cat "$OUT/rel/vd0/audio_pack_ko_m1.txt"
       printf 'pack=supertonic3-ko-m1-v002\ntag=audio-supertonic3-ko-m1-v002\n'
       printf 'asset=teamradio56_supertonic3_ko_m1_v002_1of2.zip,%s,100\n' "$VSHA"
       printf 'asset=teamradio56_supertonic3_ko_m1_v002_2of2.zip,%s,50\n' "$VSHA"
@@ -478,7 +482,7 @@ if [ -n "$PWSH" ]; then
         && ! grep -q '^audio_ko_f4_' "$OUT/rel/ko/assets/teamradio56-release.txt" \
         && "$RUNNER" --release-check voice_lines/audio_pack.txt --voice-dir "$OUT/rel/vd" \
             --manifest "$OUT/rel/ko/assets/teamradio56-release.txt" > "$OUT/rel/ko-check.log" 2>&1 \
-        && ! "$RUNNER" --release-check voice_lines/audio_pack.txt \
+        && ! "$RUNNER" --release-check voice_lines/audio_pack.txt --voice-dir "$OUT/rel/vd0" \
             --manifest "$OUT/rel/ko/assets/teamradio56-release.txt" > "$OUT/rel/ko-neg.log" 2>&1 \
         && grep -q 'ko-m1: 기술자에 팩이 없으면 매니페스트에도 없음' "$OUT/rel/ko-neg.log"; then
         echo "✅ release.ps1 -VoicePackDir — 한국어 목소리 팩 줄(변경분 포함), 기술자와 다르면 거부"
