@@ -8,8 +8,9 @@ namespace TeamRadio56.Replay
 {
     /// <summary>
     /// --settings-selftest: 예전 버전이 쓴 teamradio56.settings.txt를 그대로 읽어도 되는지.
-    /// 0.18부터 플러그인은 항상 내장 엔진·영어·kokoro 음성 팩이라 EngineMode=python,
-    /// EdgeVoice, VoiceLanguage=ko 같은 키는 오류 없이 무시되고, 다음 저장 때 빠져야 한다.
+    /// 0.18부터 플러그인은 항상 내장 엔진 + 음성 팩이라 EngineMode=python, EdgeVoice,
+    /// VoiceLanguage=ko 같은 키는 오류 없이 무시되고, 다음 저장 때 빠져야 한다. 무전 언어·목소리는
+    /// RadioVoice 하나로 정한다 (옛 VoiceLanguage=ko는 옮기지 않는다 — 한국어는 새 음성 팩을 받아야 한다).
     /// </summary>
     internal static class SettingsSelfTest
     {
@@ -90,6 +91,7 @@ namespace TeamRadio56.Replay
                     check(!s.RequireRealtime, "RequireRealtime 유지");
                     check(s.CheckUpdates, "없는 키는 기본값 (CheckUpdates)");
                     check(s.RadioEnabled, "예전 설정 파일은 팀라디오 켬 (RadioEnabled 기본값)");
+                    check(s.RadioVoice == "en-george", "옛 VoiceLanguage=ko는 RadioVoice로 옮기지 않는다 (기본 영어)");
                     foreach (string key in RemovedKeys)
                         check(typeof(PluginSettings).GetProperty(key) == null,
                               "PluginSettings에 " + key + " 없음 (무시되는 키)");
@@ -110,8 +112,23 @@ namespace TeamRadio56.Replay
                     check(!again.RadioEnabled, "팀라디오 끔이 저장·복원된다 (RadioEnabled)");
                 }
 
+                // 무전 목소리 — 저장·읽기, 모르는 값은 그대로 두되 엔진은 영어로 (RadioVoices.Get)
+                string voiceFile = Path.Combine(dir, "voice.txt");
+                var kv = new PluginSettings { RadioVoice = "ko-f4" };
+                SettingsStore.Save(kv, voiceFile);
+                check(File.ReadAllText(voiceFile, Encoding.UTF8).Contains("RadioVoice = ko-f4"), "RadioVoice 저장");
+                check(SettingsStore.Load(voiceFile).RadioVoice == "ko-f4", "RadioVoice 읽기");
+                File.WriteAllText(voiceFile, "RadioVoice = ko-zz\n", new UTF8Encoding(false));
+                PluginSettings odd = SettingsStore.Load(voiceFile);
+                check(odd.RadioVoice == "ko-zz"
+                      && TeamRadio56.Core.Logic.RadioVoices.Get(odd.RadioVoice).Id == "en-george",
+                      "모르는 목소리 값 → 엔진은 영어 (값은 보존)");
+                check(string.Join(",", PluginSettings.RadioVoiceChoices) == "en-george,ko-m1,ko-f4",
+                      "설정 화면 목소리 목록");
+
                 PluginSettings none = SettingsStore.Load(Path.Combine(dir, "missing.txt"));
-                check(none != null && none.VoiceEnabled && none.UiLanguage == "ko", "파일 없음 → 기본값");
+                check(none != null && none.VoiceEnabled && none.UiLanguage == "ko"
+                      && none.RadioVoice == "en-george", "파일 없음 → 기본값");
                 check(none != null && !none.RadioEnabled, "파일 없음(새 설치) → 팀라디오 꺼짐");
             }
             finally

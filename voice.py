@@ -654,8 +654,7 @@ def iter_pregen_texts(pool: PhrasePool):
                         yield tone, phrase.format(**slots)
                     except (KeyError, IndexError):
                         continue
-    if not is_ko():
-        yield from iter_composed_whole_texts()
+    yield from iter_composed_whole_texts()
 
 
 # 페널티 콜 열거 — analyzers.racecontrol._parse_penalty가 내는 값 전체
@@ -669,10 +668,8 @@ PEN_REASONS = ("", "pit lane speeding", "track limits",
 def iter_composed_whole_texts():
     """
     분석기가 조립하는(ev.message) 문장 중 경우의 수가 작은 것 — 통째로
-    사전 생성한다 (en 전용, ko는 아무것도 내지 않는다). C# PregenTexts.ComposedWhole 미러.
+    사전 생성한다 (en·ko — ko 음성 팩도 같은 집합을 담는다). C# PregenTexts.ComposedWhole 미러.
     """
-    if is_ko():
-        return
     from analyzers.racecontrol import MILESTONES_MIN
     for n in range(0, 41):
         yield "casual", msg("pit_window", n=laps_text(n))
@@ -724,10 +721,8 @@ def iter_pregen_sentences(tiers=PACK_TIERS):
     """
     문장 단위 사전 생성 대상 (톤, 문장) — 실제 멘트를 msg()/헬퍼로 슬롯
     도메인 전체에 대해 렌더한 뒤 split_sentences로 쪼갠다 (중복 제거).
-    en 전용. 3단계는 HUD 대체 리포트(랩타임·상황).
+    en·ko 같은 규칙 (지금 언어로 렌더). 3단계는 HUD 대체 리포트(랩타임·상황).
     """
-    if is_ko():
-        return
     seen: set = set()
 
     def emit(tone: str, text: str):
@@ -758,6 +753,13 @@ def _segment_pool_slots():
         yield key, [{"place": str(p)} for p in SEG_FINISH_PLACE]
     for key in ("position_up", "position_down"):
         yield key, [{"place": str(p)} for p in SEG_STATUS_POS]
+
+
+def _multi_class_names() -> tuple:
+    """다중 차량 종합의 차 이름 전부 — 클래스 호칭(지금 언어) + 모르는 클래스의 중립어.
+    en은 speech_domain.SEG_MULTI_CLASSES와 같은 값·순서. C# PregenSentences.MultiClassNames."""
+    from vehicle_class import FAMILY_DISPLAY
+    return tuple(FAMILY_DISPLAY["ko" if is_ko() else "en"].values()) + (msg("multi_car"),)
 
 
 def _tier1_messages():
@@ -807,12 +809,13 @@ def _tier1_messages():
             yield "casual", msg("report_problems", problems=join_problems([p]),
                                 advice=msg(adv))
     # 다중 차량 — traffic._compose_multi (절 하나 = 한 문장)
-    for c in SEG_MULTI_CLASSES:
+    multi_classes = _multi_class_names()
+    for c in multi_classes:
         for key in ("multi_alongside_left", "multi_alongside_right", "multi_alongside"):
             yield "urgent", msg(key, cls=c) + "."
     yield "urgent", msg("multi_ahead_clear")
     for k in range(1, SEG_MULTI_MAX_CARS + 1):
-        for classes in permutations(SEG_MULTI_CLASSES, k):
+        for classes in permutations(multi_classes, k):
             for counts in product(range(1, SEG_MULTI_MAX_CARS + 1), repeat=k):
                 if sum(counts) > SEG_MULTI_MAX_CARS:
                     continue
@@ -828,8 +831,8 @@ def _tier1_messages():
         tail = msg("rival_pit_undercut") if rel == "behind" else msg("rival_pit_gap")
         for p in SEG_RIVAL_PIT:
             yield "casual", msg("rival_pit_base", rel=msg("rival_rel_" + rel), p=p) + tail
-    # 체커 콜 등급·순위 변동 — 풀 줄 × 순위(·계단) 도메인 (en 풀 고정)
-    pool = PhrasePool(lines_file("en"))
+    # 체커 콜 등급·순위 변동 — 풀 줄 × 순위(·계단) 도메인 (지금 언어의 풀)
+    pool = PhrasePool(lines_file("ko" if is_ko() else "en"))
     for key, combos in _segment_pool_slots():
         for tone in ("casual", "urgent"):
             for phrase in (pool.pools.get(key) or {}).get(tone) or []:

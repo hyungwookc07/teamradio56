@@ -33,6 +33,8 @@ param(
     # 음성 팩 기술자 (기본 voice_lines\audio_pack.txt). Actions가 같은 실행에서 새 팩을 렌더했으면
     # 그 아티팩트의 audio_pack.txt를 넘긴다 — 체크아웃한 파일을 덮어쓰면 '커밋하지 않은 변경'이 된다
     [string]$AudioPackFile = "",
+    # 다른 목소리 음성 팩 기술자(audio_pack_ko_m1.txt …) 폴더 (기본 voice_lines) — 검증 게이트가 가짜 팩으로
+    [string]$VoicePackDir = "",
     # 최신 릴리스보다 높지 않아도 경고만 (시험 빌드)
     [switch]$DryRun
 )
@@ -160,44 +162,78 @@ if ($AudioPackFile -ne "") {
     Write-Host "음성 팩 기술자: $packFile"
 }
 if (-not (Test-Path -LiteralPath $packFile)) { Fail "음성 팩 기술자가 없습니다: $packFile" }
-$PackId = ""
-$AudioTag = ""
-$AudioAssets = @()
-foreach ($raw in (Get-Content -LiteralPath $packFile -Encoding UTF8)) {
-    $line = $raw.Trim()
-    if ($line -eq "" -or $line.StartsWith("#")) { continue }
-    $eq = $line.IndexOf("=")
-    if ($eq -le 0) { Fail "audio_pack.txt 줄 형식이 잘못됨: $line" }
-    $key = $line.Substring(0, $eq).Trim()
-    $val = $line.Substring($eq + 1).Trim()
-    switch ($key) {
-        "pack" { $PackId = $val }
-        "tag" { $AudioTag = $val }
-        "asset" {
-            $parts = $val.Split(",")
-            if ($parts.Count -ne 3) { Fail "asset 줄은 이름,sha256,크기 세 칸이어야 합니다: $line" }
-            $name = $parts[0].Trim()
-            $sha = $parts[1].Trim().ToLowerInvariant()
-            $sizeText = $parts[2].Trim()
-            if (-not (Test-SafeName $name) -or -not $name.ToLowerInvariant().EndsWith(".zip")) {
-                Fail "asset 이름이 잘못됨: $name"
+# 기술자 하나 읽기 — pack/tag/asset/delta (형식은 tools/pack_audio.py parse_descriptor와 같다).
+# 줄이 하나도 없는 기술자(아직 팩을 낸 적 없는 목소리)는 Pack이 빈 값
+function Read-PackDescriptor([string]$path) {
+    $d = New-Object PSObject -Property @{ Pack = ""; Tag = ""; Assets = @(); Delta = $null }
+    $name0 = Split-Path -Leaf $path
+    foreach ($raw in (Get-Content -LiteralPath $path -Encoding UTF8)) {
+        $line = $raw.Trim()
+        if ($line -eq "" -or $line.StartsWith("#")) { continue }
+        $eq = $line.IndexOf("=")
+        if ($eq -le 0) { Fail "$name0 줄 형식이 잘못됨: $line" }
+        $key = $line.Substring(0, $eq).Trim()
+        $val = $line.Substring($eq + 1).Trim()
+        switch ($key) {
+            "pack" { $d.Pack = $val }
+            "tag" { $d.Tag = $val }
+            "asset" {
+                $parts = $val.Split(",")
+                if ($parts.Count -ne 3) { Fail "asset 줄은 이름,sha256,크기 세 칸이어야 합니다: $line" }
+                $name = $parts[0].Trim()
+                $sha = $parts[1].Trim().ToLowerInvariant()
+                $sizeText = $parts[2].Trim()
+                if (-not (Test-SafeName $name) -or -not $name.ToLowerInvariant().EndsWith(".zip")) {
+                    Fail "asset 이름이 잘못됨: $name"
+                }
+                if ($sha -notmatch '^[0-9a-f]{64}$') { Fail "asset sha256이 64자리 16진수가 아닙니다: $name" }
+                if ($sizeText -notmatch '^[0-9]+$' -or [int64]$sizeText -le 0) { Fail "asset 크기가 잘못됨: $name" }
+                foreach ($a in $d.Assets) {
+                    if ($a.Name -eq $name) { Fail "asset 이름 중복: $name" }
+                }
+                $d.Assets += New-Object PSObject -Property @{ Name = $name; Sha = $sha; Size = [int64]$sizeText }
             }
-            if ($sha -notmatch '^[0-9a-f]{64}$') { Fail "asset sha256이 64자리 16진수가 아닙니다: $name" }
-            if ($sizeText -notmatch '^[0-9]+$' -or [int64]$sizeText -le 0) { Fail "asset 크기가 잘못됨: $name" }
-            foreach ($a in $AudioAssets) {
-                if ($a.Name -eq $name) { Fail "asset 이름 중복: $name" }
+            "delta" {
+                $parts = $val.Split(",")
+                if ($parts.Count -ne 4) { Fail "delta 줄은 이전팩,이름,sha256,크기 네 칸이어야 합니다: $line" }
+                if ($null -ne $d.Delta) { Fail "delta 줄이 두 개입니다" }
+                $base = $parts[0].Trim()
+                $name = $parts[1].Trim()
+                $sha = $parts[2].Trim().ToLowerInvariant()
+                $sizeText = $parts[3].Trim()
+                if (-not (Test-SafeName $base)) { Fail "delta 이전 팩 이름이 잘못됨: $base" }
+                if (-not (Test-SafeName $name) -or -not $name.ToLowerInvariant().EndsWith(".zip")) {
+                    Fail "delta 이름이 잘못됨: $name"
+                }
+                if ($sha -notmatch '^[0-9a-f]{64}$') { Fail "delta sha256이 64자리 16진수가 아닙니다: $name" }
+                if ($sizeText -notmatch '^[0-9]+$' -or [int64]$sizeText -le 0) { Fail "delta 크기가 잘못됨: $name" }
+                $d.Delta = New-Object PSObject -Property @{ Base = $base; Name = $name; Sha = $sha; Size = [int64]$sizeText }
             }
-            $AudioAssets += New-Object PSObject -Property @{ Name = $name; Sha = $sha; Size = [int64]$sizeText }
+            default { Fail "$name0 에 모르는 키: $key" }
         }
-        default { Fail "audio_pack.txt에 모르는 키: $key" }
     }
+    if ($d.Pack -eq "" -and $d.Tag -eq "" -and $d.Assets.Count -eq 0 -and $null -eq $d.Delta) { return $d }
+    if (-not (Test-SafeName $d.Pack)) { Fail "$name0 의 pack이 비었거나 잘못됨: '$($d.Pack)'" }
+    if (-not (Test-SafeName $d.Tag)) { Fail "$name0 의 tag가 비었거나 잘못됨: '$($d.Tag)'" }
+    if ($d.Assets.Count -eq 0) { Fail "$name0 에 asset 줄이 없습니다" }
+    if ($null -ne $d.Delta) {
+        if ($d.Delta.Base -eq $d.Pack) { Fail "$name0 의 delta 이전 팩이 이 팩($($d.Pack))과 같습니다" }
+        foreach ($a in $d.Assets) {
+            if ($a.Name -eq $d.Delta.Name) { Fail "delta 이름이 asset과 같습니다: $($a.Name)" }
+        }
+    }
+    if ($d.Tag.StartsWith("audio-") -and $d.Tag -ne "audio-$($d.Pack)") {
+        Fail "$name0 의 tag($($d.Tag))가 audio-$($d.Pack) 가 아닙니다"
+    }
+    return $d
 }
-if (-not (Test-SafeName $PackId)) { Fail "audio_pack.txt의 pack이 비었거나 잘못됨: '$PackId'" }
-if (-not (Test-SafeName $AudioTag)) { Fail "audio_pack.txt의 tag가 비었거나 잘못됨: '$AudioTag'" }
-if ($AudioAssets.Count -eq 0) { Fail "audio_pack.txt에 asset 줄이 없습니다" }
-if ($AudioTag.StartsWith("audio-") -and $AudioTag -ne "audio-$PackId") {
-    Fail "audio_pack.txt의 tag($AudioTag)가 audio-$PackId 가 아닙니다"
-}
+
+$enDesc = Read-PackDescriptor $packFile
+if ($enDesc.Pack -eq "") { Fail "audio_pack.txt의 pack이 비었거나 잘못됨: ''" }
+$PackId = $enDesc.Pack
+$AudioTag = $enDesc.Tag
+$AudioAssets = @($enDesc.Assets)
+$AudioDelta = $enDesc.Delta      # 변경분 zip (이전 팩 사용자용, 선택) — delta=이전팩,이름,sha256,크기
 $AudioHere = $AudioTag -eq $Tag
 if ($Ci -and $AudioHere) {
     Fail "CI 릴리스는 audio-<pack> 릴리스만 참조합니다 — audio_pack.txt의 tag가 이번 태그입니다. Actions → audio-pack 을 먼저 실행하세요"
@@ -206,6 +242,32 @@ $audioTotal = [int64]0
 foreach ($a in $AudioAssets) { $audioTotal += $a.Size }
 Write-Host ("음성 팩 {0}: zip {1}개, {2:N1} MB — 자산 위치 {3}{4}" -f $PackId, $AudioAssets.Count,
     ($audioTotal / 1MB), $AudioTag, $(if ($AudioHere) { " (이번 릴리스)" } else { "" }))
+if ($null -ne $AudioDelta) {
+    Write-Host ("  변경분: {0} 사용자는 {1} ({2:N2} MB)만 받는다" -f $AudioDelta.Base, $AudioDelta.Name, ($AudioDelta.Size / 1MB))
+}
+
+# 다른 목소리 음성 팩 (한국어 — voices.py와 같은 목록). 기술자에 줄이 없으면 그 목소리 팩을 아직 낸 적이
+# 없다 — 매니페스트에 줄을 쓰지 않는다. 한국어 팩은 늘 audio-<pack> 릴리스에 있다 (이번 릴리스에 올리지 않는다)
+$VoicePacks = @()
+$voiceDir = Join-Path $PSScriptRoot "voice_lines"
+if ($VoicePackDir -ne "") {
+    if (-not (Test-Path -LiteralPath $VoicePackDir -PathType Container)) { Fail "-VoicePackDir 폴더가 없습니다: $VoicePackDir" }
+    $voiceDir = (Resolve-Path -LiteralPath $VoicePackDir).Path
+}
+foreach ($vp in @(@("ko-m1", "audio_ko_m1_", "audio_pack_ko_m1.txt"), @("ko-f4", "audio_ko_f4_", "audio_pack_ko_f4.txt"))) {
+    $vf = Join-Path $voiceDir $vp[2]
+    if (-not (Test-Path -LiteralPath $vf)) { continue }
+    $vd = Read-PackDescriptor $vf
+    if ($vd.Pack -eq "") {
+        Write-Host ("음성 팩 {0}: 아직 없음 ({1}에 줄 없음 — 매니페스트에 쓰지 않는다)" -f $vp[0], $vp[2])
+        continue
+    }
+    if ($vd.Tag -ne "audio-$($vd.Pack)") { Fail "$($vp[2])의 tag는 audio-$($vd.Pack) 이어야 합니다 (한국어 팩은 audio-<pack> 릴리스에만): $($vd.Tag)" }
+    $vt = [int64]0
+    foreach ($a in $vd.Assets) { $vt += $a.Size }
+    Write-Host ("음성 팩 {0}: {1} zip {2}개, {3:N1} MB — 자산 위치 {4}" -f $vp[0], $vd.Pack, $vd.Assets.Count, ($vt / 1MB), $vd.Tag)
+    $VoicePacks += New-Object PSObject -Property @{ Voice = $vp[0]; Key = $vp[1]; Desc = $vd }
+}
 
 # ── 3. 출력 폴더 ─────────────────────────────────────────────────────────
 if ($OutDir -eq "") {
@@ -334,9 +396,11 @@ $pluginSha = Get-Sha256 $pluginZip
 
 # ── 7. 음성 팩 zip 확인 (-AudioDir) ──────────────────────────────────────
 $uploadAudio = @()
+$audioZips = @($AudioAssets)
+if ($null -ne $AudioDelta) { $audioZips += $AudioDelta }
 if ($AudioDir -ne "") {
     Step "음성 팩 zip 확인 ($AudioDir)"
-    foreach ($a in $AudioAssets) {
+    foreach ($a in $audioZips) {
         $p = Join-Path $AudioDir $a.Name
         if (-not (Test-Path -LiteralPath $p)) { Fail "음성 팩 zip이 없습니다: $p" }
         if ((Get-Item -LiteralPath $p).Length -ne $a.Size) { Fail "크기가 audio_pack.txt와 다릅니다: $($a.Name)" }
@@ -360,7 +424,7 @@ if ($AudioDir -ne "") {
         Warn "음성 팩은 이미 $AudioTag 릴리스에 있으므로 이번 릴리스에는 올리지 않습니다"
     }
 } elseif ($AudioHere) {
-    Warn "audio_pack.txt의 tag가 이번 태그($Tag)입니다 — 팩 zip $($AudioAssets.Count)개를 이 릴리스에 함께 올려야 합니다 (-AudioDir <zip 폴더>)"
+    Warn "audio_pack.txt의 tag가 이번 태그($Tag)입니다 — 팩 zip $($audioZips.Count)개를 이 릴리스에 함께 올려야 합니다 (-AudioDir <zip 폴더>)"
 }
 
 # ── 8. 매니페스트 ────────────────────────────────────────────────────────
@@ -378,6 +442,35 @@ $lines = @(
     ("audio_sha256=" + (($AudioAssets | ForEach-Object { $_.Sha }) -join ",")),
     ("audio_size=" + (($AudioAssets | ForEach-Object { $_.Size }) -join ","))
 )
+if ($null -ne $AudioDelta) {
+    # 이전 팩 사용자는 이 zip만 받는다 — 옛 플러그인은 모르는 키라 무시하고 전체 팩을 받는다
+    $lines += @(
+        "audio_delta_from=$($AudioDelta.Base)",
+        "audio_delta_asset=$($AudioDelta.Name)",
+        "audio_delta_sha256=$($AudioDelta.Sha)",
+        "audio_delta_size=$($AudioDelta.Size)"
+    )
+}
+foreach ($vp in $VoicePacks) {
+    # 목소리별 키 (audio_ko_m1_* …) — 예전 플러그인은 모르는 키라 무시한다
+    $k = $vp.Key
+    $d = $vp.Desc
+    $lines += @(
+        "${k}pack=$($d.Pack)",
+        "${k}tag=$($d.Tag)",
+        ("${k}assets=" + (($d.Assets | ForEach-Object { $_.Name }) -join ",")),
+        ("${k}sha256=" + (($d.Assets | ForEach-Object { $_.Sha }) -join ",")),
+        ("${k}size=" + (($d.Assets | ForEach-Object { $_.Size }) -join ","))
+    )
+    if ($null -ne $d.Delta) {
+        $lines += @(
+            "${k}delta_from=$($d.Delta.Base)",
+            "${k}delta_asset=$($d.Delta.Name)",
+            "${k}delta_sha256=$($d.Delta.Sha)",
+            "${k}delta_size=$($d.Delta.Size)"
+        )
+    }
+}
 if ($noteLine -ne "") { $lines += "notes=$noteLine" }
 $manifestPath = Join-Path $OutDir $ManifestName
 Write-Utf8NoBom $manifestPath (($lines -join "`n") + "`n")
@@ -461,6 +554,16 @@ if ($useGh) {
         foreach ($a in $AudioAssets) {
             if ($view.Output -notcontains ("{0}`t{1}" -f $a.Name, $a.Size)) {
                 Fail "$AudioTag 릴리스에 $($a.Name) ($($a.Size) 바이트) 이(가) 없습니다 — audio_pack.txt와 다릅니다"
+            }
+        }
+    }
+    foreach ($vp in $VoicePacks) {
+        $vt = $vp.Desc.Tag
+        $view = Invoke-Quiet { gh release view $vt --repo $Repo --json assets -q '.assets[]|[.name,(.size|tostring)]|@tsv' }
+        if ($view.Code -ne 0) { Fail "음성 팩 릴리스 $vt ($($vp.Voice))를 찾지 못했습니다 — 지우지 않았는지 확인하세요" }
+        foreach ($a in $vp.Desc.Assets) {
+            if ($view.Output -notcontains ("{0}`t{1}" -f $a.Name, $a.Size)) {
+                Fail "$vt 릴리스에 $($a.Name) ($($a.Size) 바이트) 이(가) 없습니다 — voice_lines의 $($vp.Voice) 기술자와 다릅니다"
             }
         }
     }

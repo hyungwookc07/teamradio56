@@ -6,10 +6,12 @@
 #                          release-dry/** dry run / 태그·main 규칙 / 공개된 플러그인 릴리스 최고 버전과
 #                          비교 (빈 릴리스가 latest여도)
 #   check-audio-release.sh 새 음성 팩이 필요한지(need_pack)와 새 팩 ID, 망가진 팩·안 보이는 팩은 실패,
-#                          지금 팩 zip을 받아 넘기는지(pack_files — build가 Defender로 검사)
+#                          지금 팩 zip을 받아 넘기는지(pack_files — build가 Defender로 검사), 변경분 zip도
+#                          받는지·릴리스에 없으면 실패
 #                          (팩 ID는 KNOWN_NAME_SETS에 없는 test-v* — 표가 늘어나도 기대값이 그대로)
 #   publish-audio.sh       태그 실행에서 main에 기술자 커밋, 공개에서 멈춘 뒤 재실행, main 기술자 충돌,
-#                          scan 잡 Defender 보고서가 없거나 깨끗하지 않거나 올릴 zip과 다르면 아무것도 안 올림
+#                          scan 잡 Defender 보고서가 없거나 깨끗하지 않거나 올릴 zip과 다르면 아무것도 안 올림,
+#                          변경분 zip도 올리고 보고서와 대조
 #   publish-release.sh     새로 만들기 vs 이어받기 (zip → 매니페스트 → edit --latest 순서, 실패 시 되돌림),
 #                          이어받기도 버전 비교, Defender 검사 보고서가 없거나 깨끗하지 않거나 게시할
 #                          바이트·매니페스트가 가리키는 음성 팩 zip과 다르면 거부, 본문 끝 '파일 검증' 절
@@ -575,6 +577,18 @@ desc_for() {       # <팩 zip 폴더> → 기술자 경로
 }
 FULL_DESC=$(desc_for "$W/pack-full")
 SHORT_DESC=$(desc_for "$W/pack-short")
+# 변경분 zip — 이전 팩 test-v015 사용자가 받는 것 (팩 항목의 일부)과 그 줄이 붙은 기술자
+mkdir -p "$W/pack-delta"
+python3 - "$W/pack-full/teamradio56_test_v016_1of1.zip" "$W/pack-delta/teamradio56_test_v016_from_test_v015.zip" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], "w") as dst:
+    for n in src.namelist()[:3]:
+        dst.writestr(zipfile.ZipInfo(n, (2026, 1, 1, 0, 0, 0)), src.read(n))
+PY
+DZ=$W/pack-delta/teamradio56_test_v016_from_test_v015.zip
+DZSHA=$(sha256sum "$DZ" | cut -d' ' -f1)
+DELTA_DESC=$W/delta.txt
+{ cat "$FULL_DESC"; echo "delta=test-v015,$(basename "$DZ"),$DZSHA,$(stat -c %s "$DZ")"; } > "$DELTA_DESC"
 # 손으로 배포한 kokoro-v015 모양 — tag가 audio-<pack>이 아닌 옛 기술자
 V015_DESC=$W/v015.txt
 printf 'pack=test-v015\ntag=v0.16.0\nasset=teamradio56_test_v015_1of1.zip,%s,1\n' \
@@ -673,11 +687,50 @@ audio_check true "$FULL_DESC"
 [ "$RC" = 1 ] && has 'digest'
 expect "공개된 팩의 digest ≠ 기술자 → 실패"
 
+reset_state
+mk_release audio-test-v016 false true "$W/pack-full/teamradio56_test_v016_1of1.zip" "$DZ"
+audio_check true "$DELTA_DESC"
+need false test-v016 && pfiles true \
+    && [ "$(ls -A "$W/dl/pack" | tr '\n' ' ')" = "teamradio56_test_v016_1of1.zip $(basename "$DZ") " ] \
+    && cmp -s "$W/dl/pack/$(basename "$DZ")" "$DZ"
+expect "변경분 zip이 있는 팩 → 변경분도 공개 주소에서 받아 pack/에 (build가 같이 검사)"
+
+reset_state
+mk_release audio-test-v016 false true "$W/pack-full/teamradio56_test_v016_1of1.zip"
+audio_check true "$DELTA_DESC"
+[ "$RC" = 1 ] && has "$(basename "$DZ") 이(가) 없습니다" && [ ! -s "$W/gho" ]
+expect "기술자의 변경분 zip이 팩 릴리스에 없음 → 실패"
+
 # 기술자 push 뒤 공개에서 멈춘 팩 — 읽기 토큰엔 초안이 '없음'으로 보이지만 새 팩(약 2시간)을 렌더하지 않는다
 mk_release audio-test-v016 true true "$W/pack-full/teamradio56_test_v016_1of1.zip"
 audio_check true "$FULL_DESC"
 [ "$RC" = 1 ] && has '없거나 초안' && has 'draft=false' && [ ! -s "$W/gho" ]
 expect "기술자가 가리키는 초안 → 새 ID로 렌더하지 않고 실패 (공개 방법 안내)"
+
+# 한국어 목소리 (NO_RENDER — release 워크플로의 한국어 팩 확인) — 렌더하지 않는다: 아직 없으면 알림,
+# 멘트 집합이 다르면 경고, 망가진 상태(릴리스 없음·tag 형식)는 그대로 실패
+ko_check() {       # <PUBLISH> <기술자>
+    : > "$W/gho"
+    rm -rf "$W/dl"
+    RC=0
+    env PUBLISH="$1" VOICE=ko-m1 NO_RENDER=true GITHUB_SHA=$SHA GITHUB_OUTPUT="$W/gho" GITHUB_STEP_SUMMARY="$W/sum" \
+        GH_TOKEN=fake-read bash "$SCRIPTS/check-audio-release.sh" "$REPO" "$2" "$W/dl" > "$W/out" 2>&1 || RC=$?
+}
+reset_state
+printf '# 한국어 남성 음성 팩 기술자 — 아직 없음\n' > "$W/ko-empty.txt"
+ko_check true "$W/ko-empty.txt"
+need false "" && pfiles false && has '::notice::' && has 'voice=ko-m1'
+expect "한국어 팩: 기술자에 줄 없음 → 알림만 (렌더·실패 없음, 매니페스트에 줄 없음)"
+ko_check true "$V015_DESC"
+[ "$RC" = 1 ] && has 'audio-test-v015 이어야'
+expect "한국어 팩: tag가 audio-<pack>이 아님 → 실패 (새 팩 렌더로 넘기지 않음)"
+ko_check true "$FULL_DESC"
+[ "$RC" = 1 ] && has '없거나 초안' && [ ! -s "$W/gho" ]
+expect "한국어 팩: 기술자가 가리키는 릴리스가 없음 → 실패"
+mk_release audio-test-v016 false true "$W/pack-short/teamradio56_test_v016_1of1.zip"
+ko_check true "$SHORT_DESC"
+need false test-v016 && pfiles true && has '::warning::' && has 'voice=ko-m1' && ! has '렌더·게시하고'
+expect "한국어 팩: 멘트 집합이 다름 → 게시 실행도 렌더하지 않고 경고 (지금 팩 그대로)"
 
 # Defender 검사 보고서 (scan-defender.ps1 형식 — 형식 계약은 아래 -SampleReport 검사가 본다)
 #   av_head — 깨끗한 검사의 머리 줄
@@ -800,6 +853,29 @@ publish_audio
     && called '^release delete audio-test-v016' && [ "$(rel_field audio-test-v016 .draft)" = false ]
 expect "재실행: main에 같은 기술자가 있으면 커밋 없이 공개만"
 
+# 한국어 목소리 팩 — DESC(voices.py env)의 기술자만 커밋하고 영어 기술자는 그대로, 릴리스 본문에
+# AI 합성 음성·모델 라이선스(OpenRAIL-M)를 밝힌다 (VOICE_ENGINE=supertonic3)
+reset_state
+pa_origin
+cp "$W/ko-empty.txt" "$W/seed/voice_lines/audio_pack_ko_m1.txt"
+git -C "$W/seed" add -A
+git -C "$W/seed" -c user.name=t -c user.email=t@t.invalid commit -qm ko
+git -C "$W/seed" push -q origin HEAD:refs/heads/main
+PSHA=$(git -C "$W/seed" rev-parse HEAD)
+pa_work
+mv "$WK/dist/audio/audio_pack.txt" "$WK/dist/audio/audio_pack_ko_m1.txt"
+RC=0
+(cd "$WK" && env PACK=test-v016 SHA="$PSHA" BRANCH=main RUN_URL=https://run.invalid/1 REPO=$REPO GH_TOKEN=fake-write \
+    DESC=voice_lines/audio_pack_ko_m1.txt VOICE_ENGINE=supertonic3 \
+    GITHUB_STEP_SUMMARY="$W/sum" bash "$SCRIPTS/publish-audio.sh") > "$W/out" 2>&1 || RC=$?
+[ "$RC" = 0 ] && git -C "$O" show main:voice_lines/audio_pack_ko_m1.txt | cmp -s - "$FULL_DESC" \
+    && main_desc_is "$V015_DESC" \
+    && git -C "$O" diff --name-only main~1 main | grep -qx voice_lines/audio_pack_ko_m1.txt \
+    && [ "$(git -C "$O" diff --name-only main~1 main | wc -l)" = 1 ] \
+    && rel_field audio-test-v016 .body | grep -q 'AI 합성 음성' \
+    && rel_field audio-test-v016 .body | grep -q 'OpenRAIL-M'
+expect "한국어 팩 게시: 그 목소리 기술자만 커밋 (영어 기술자 그대로), 본문에 AI 합성 음성·OpenRAIL-M"
+
 reset_state
 pa_origin
 printf '# 다른 사람이 바꿈\n' >> "$W/seed/voice_lines/audio_pack.txt"
@@ -810,6 +886,35 @@ publish_audio
 [ "$RC" = 1 ] && has '바뀌었습니다' && [ "$(rel_field audio-test-v016 .draft)" = true ] \
     && [ "$(git -C "$O" rev-parse main)" = "$(git -C "$W/seed" rev-parse HEAD)" ]
 expect "태그 뒤 main 기술자가 바뀜 → 커밋 안 함, 초안은 남김"
+
+# 변경분 zip — 같이 올리고, 검사 보고서도 그것까지 봤어야 한다
+pa_work_delta() {
+    pa_work
+    cp "$DZ" "$WK/dist/audio/test-v016/"
+    cp "$DELTA_DESC" "$WK/dist/audio/audio_pack.txt"
+    mk_pack_av "$PAV" "$AZ" "$DZ"
+}
+reset_state
+pa_origin
+pa_work_delta
+publish_audio
+[ "$RC" = 0 ] && main_desc_is "$DELTA_DESC" \
+    && [ "$(jq -c '[.assets[].name] | sort' "$ST/releases/audio-test-v016.json")" \
+         = "[\"teamradio56_test_v016_1of1.zip\",\"$(basename "$DZ")\"]" ] \
+    && rel_field audio-test-v016 .body | grep -q '이전 팩 test-v015 사용자용 변경분 zip'
+expect "팩 게시: 변경분 zip도 올림 (보고서 대조, 기술자에 delta 줄, 본문 안내)"
+reset_state
+pa_origin
+pa_work_delta
+mk_pack_av "$PAV" "$AZ"
+pa_refuses "팩 게시: 변경분 zip을 검사하지 않은 보고서 → 게시 거부" '검사한 음성 팩 zip'
+reset_state
+pa_origin
+pa_work_delta
+rm "$WK/dist/audio/test-v016/$(basename "$DZ")"
+publish_audio
+[ "$RC" = 1 ] && has '변경분 zip이 없음' && ! called '^release create'
+expect "팩 게시: 기술자의 변경분 zip이 아티팩트에 없음 → 게시 거부"
 
 # ── publish-release.sh ───────────────────────────────────────────────────
 echo "  · publish-release.sh"
@@ -1017,6 +1122,45 @@ av_edit "audio_file=$(basename "$AZ")," "audio_file=teamradio56_other_1of1.zip,"
 av_refuses "보고서의 음성 팩 zip 이름 ≠ 매니페스트 audio_assets → 게시 거부" '검사한 음성 팩 zip'
 av_audio_lines "$AZ" | sed 's/_1of1/_2of2/' >> "$AVR"
 av_refuses "보고서에 매니페스트에 없는 팩 zip 줄 → 게시 거부 (집합이 같아야)" '검사한 음성 팩 zip'
+# 변경분 zip이 있는 매니페스트 — 음성 팩 릴리스에 그 zip이 있어야 하고, 보고서도 그것까지 검사했어야 한다
+P2=$W/pub2
+rm -rf "$P2"
+cp -r "$P" "$P2"
+mk_av "$P/dist/ci"
+{
+    echo "audio_delta_from=test-v015"
+    echo "audio_delta_asset=$(basename "$DZ")"
+    echo "audio_delta_sha256=$DZSHA"
+    echo "audio_delta_size=$(stat -c %s "$DZ")"
+} >> "$P2/dist/ci/assets/teamradio56-release.txt"
+mk_av2() { mk_av "$P2/dist/ci"; [ "${1:-}" = nodelta ] || av_audio_lines "$DZ" >> "$P2/dist/ci/meta/av-scan.txt"; }
+publish2() {
+    RC=0
+    (cd "$P2" && env TAG=$TAG SHA=$SHA MODE=tag REPO=$REPO GITHUB_STEP_SUMMARY="$W/sum" GH_TOKEN=fake-write \
+        bash "$SCRIPTS/publish-release.sh") > "$W/out" 2>&1 || RC=$?
+}
+reset_state
+echo "$SHA" > "$ST/commits/$TAG"
+mk_release audio-test-v016 false true "$AZ" "$DZ"
+mk_av2
+publish2
+[ "$RC" = 0 ] && called "^release create $TAG " && body_has '`audio-test-v016` 릴리스의 zip 2개'
+expect "변경분 있는 매니페스트: 팩 릴리스에 변경분 zip·보고서도 변경분 검사 → 게시"
+reset_state
+echo "$SHA" > "$ST/commits/$TAG"
+mk_release audio-test-v016 false true "$AZ"
+mk_av2
+publish2
+[ "$RC" = 1 ] && has "$(basename "$DZ") 없음" && nothing_published
+expect "변경분 zip이 음성 팩 릴리스에 없음 → 게시 거부"
+reset_state
+echo "$SHA" > "$ST/commits/$TAG"
+mk_release audio-test-v016 false true "$AZ" "$DZ"
+mk_av2 nodelta
+publish2
+[ "$RC" = 1 ] && has '검사한 음성 팩 zip' && nothing_published
+expect "보고서가 변경분 zip을 검사하지 않음 → 게시 거부"
+
 # 보고서가 맞는 이어받기·수동 게시도 파일 검증 절이 붙는다
 pub_reset
 rm -f "$ST/commits/$TAG"

@@ -143,9 +143,10 @@ _av_header_problem() {
     fi
 }
 
-# 매니페스트의 음성 팩 zip → "이름,sha256,크기" 줄 (audio_assets·audio_sha256·audio_size 개수가 다르면 1)
+# 매니페스트의 음성 팩 zip → "이름,sha256,크기" 줄 (audio_assets·audio_sha256·audio_size 개수가 다르면 1).
+# 변경분 zip(audio_delta_asset·audio_delta_sha256·audio_delta_size)이 있으면 그 줄도 — 셋 중 일부만 있으면 1
 _av_manifest_audio() {
-    local man=$1 i
+    local man=$1 i da ds dz
     local -a n s z
     IFS=, read -r -a n <<< "$(_av_kv audio_assets "$man")"
     IFS=, read -r -a s <<< "$(_av_kv audio_sha256 "$man")"
@@ -154,6 +155,19 @@ _av_manifest_audio() {
     for i in "${!n[@]}"; do
         printf '%s,%s,%s\n' "${n[$i]}" "${s[$i]}" "${z[$i]}"
     done
+    da=$(_av_kv audio_delta_asset "$man")
+    ds=$(_av_kv audio_delta_sha256 "$man")
+    dz=$(_av_kv audio_delta_size "$man")
+    if [ -n "$da$ds$dz" ]; then
+        [ -n "$da" ] && [ -n "$ds" ] && [ -n "$dz" ] || return 1
+        printf '%s,%s,%s\n' "$da" "$ds" "$dz"
+    fi
+}
+
+# 기술자(audio_pack.txt)의 음성 팩 zip → "이름,sha256,크기" 줄 — asset 줄 + 변경분(delta=이전팩,이름,sha256,크기)
+_av_descriptor_audio() {
+    sed -n 's/^asset=//p' "$1" | tr -d '\r'
+    sed -n 's/^delta=[^,]*,//p' "$1" | tr -d '\r'
 }
 
 # 보고서의 audio_file 줄 집합 = 기대 줄 집합 (이름·sha256·크기). 출력이 비면 통과
@@ -229,21 +243,21 @@ av_report_problem() {
     if [ ! -f "$man" ]; then echo "매니페스트(teamradio56-release.txt)가 없습니다"; return; fi
     if [ "${AV_AUDIO_OPTIONAL:-}" = 1 ] && ! grep -q '^audio_file=' "$rep"; then return; fi
     if ! want=$(_av_manifest_audio "$man"); then
-        echo "매니페스트의 audio_assets·audio_sha256·audio_size 개수가 맞지 않습니다"
+        echo "매니페스트의 audio_assets·audio_sha256·audio_size 개수가 맞지 않습니다 (또는 audio_delta_* 일부만 있음)"
         return
     fi
     _av_audio_problem "$rep" "$want" "매니페스트"
 }
 
-# 음성 팩 게시(publish-audio.sh) — audio-pack scan 잡의 보고서가 올릴 팩 zip(기술자 asset 줄)을 깨끗하다고
-# 했는지. 출력이 비면 통과, 아니면 이유 한 줄. 기술자의 sha256은 pack_audio.py verify가 실제 zip과 대조한다
+# 음성 팩 게시(publish-audio.sh) — audio-pack scan 잡의 보고서가 올릴 팩 zip(기술자 asset 줄 + 변경분 zip)을
+# 깨끗하다고 했는지. 출력이 비면 통과, 아니면 이유 한 줄. 기술자의 sha256은 pack_audio.py verify가 실제 zip과 대조한다
 #   av_pack_report_problem <보고서> <기술자 audio_pack.txt>
 av_pack_report_problem() {
     local rep=$1 desc=$2 why
     why=$(_av_header_problem "$rep")
     if [ -n "$why" ]; then echo "$why"; return; fi
     if [ ! -f "$desc" ]; then echo "기술자가 없습니다: $desc"; return; fi
-    _av_audio_problem "$rep" "$(sed -n 's/^asset=//p' "$desc" | tr -d '\r')" "기술자"
+    _av_audio_problem "$rep" "$(_av_descriptor_audio "$desc")" "기술자"
 }
 
 # 릴리스 본문 끝에 붙이는 '파일 검증' 절 — 게시 파일의 SHA-256, Defender 검사 결과, 사용자가 확인하는 법.

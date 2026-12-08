@@ -223,6 +223,11 @@ only.
 The volume follows Windows. If the radio is too loud or quiet, adjust
 SimHub in the Windows volume mixer.
 
+The radio speaks English (George) by default. The **Voice** section can switch it to
+**Korean · male** or **Korean · female**: each voice has its own voice pack, so press
+**[Restart engine]** and then **[Update voice pack]** once. The Korean voices are
+AI-generated speech, pre-rendered with Supertone's Supertonic 3 (OpenRAIL-M).
+
 ---
 
 ## Updating
@@ -274,7 +279,8 @@ explanation.
 | **Radio status** | [Test speak] | | Sound check; the last calls. |
 | **Engine** | Voice pack folder | empty | Leave empty to find the voice pack automatically. |
 | | [Restart engine] | | Applies changed settings. |
-| **Voice** | Voice output | on | Off = subtitles and recent radio only, no sound. |
+| **Voice** | Radio voice | English · George | Radio language and voice. **Korean · male / female** (Supertonic 3, AI-generated speech) switches the radio to Korean. Each voice has its own voice pack. |
+| | Voice output | on | Off = subtitles and recent radio only, no sound. |
 | **Chatter** | Preset | normal | **quiet**: calls spaced further apart, essentials only. **chatty**: more frequent calls. Urgent calls (car alongside, impact, puncture, pit limiter) come through on every preset. |
 | **Traffic / Spotter** | Alongside window | 4.6 m | How close a car must be to count as alongside (4.6 m is about one car length). |
 | | Start spotter mode | 45 s | After the start, left and right calls only for this long. |
@@ -396,8 +402,9 @@ are still written in Korean, even with the English settings screen.
 
 ## What it doesn't do
 
-- **English radio only, one voice.** There is no voice choice and no Korean
-  radio. The settings screen is in Korean and English.
+- **Three voices.** English (George), Korean male and Korean female. A session
+  speaks in the one voice you picked; lines missing from its voice pack are never
+  read in another voice.
 - **One-way radio.** No voice commands, no speech recognition, no
   conversation.
 - **No volume slider.** Use the Windows volume mixer.
@@ -442,7 +449,12 @@ plugin's source. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and
   [pyLMUSharedMemory](https://github.com/TinyPedal/pyLMUSharedMemory) and
   [lmu-pitwall](https://github.com/Swizzjack/lmu-pitwall) (both MIT). The
   reader is our own code.
-- The voice pack is rendered with the Kokoro text-to-speech model.
+- The English voice pack is rendered with the Kokoro text-to-speech model (Apache 2.0).
+- The Korean voice packs (male M1, female F4) are AI-generated speech rendered with
+  Supertone's [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) (BigScience
+  OpenRAIL-M). The model license's use restrictions (no impersonation, disinformation or
+  harassment; disclose that the speech is machine-generated) apply to this speech too.
+  The model itself is not distributed.
 
 ## License
 

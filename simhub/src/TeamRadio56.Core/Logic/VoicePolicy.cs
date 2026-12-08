@@ -29,13 +29,14 @@ namespace TeamRadio56.Core.Logic
         public const string PackNone = "none";
 
         /// <summary>
-        /// 팩 상태 확인용 문장 — en 멘트 풀 pit_call/casual 첫 줄. 모든 팩(v015 포함)에
-        /// 통문장으로 들어 있다.
+        /// 팩 상태 확인용 문장 — 그 목소리 언어의 멘트 풀 pit_call/casual 첫 줄. 모든 팩(v015
+        /// 포함)에 통문장으로 들어 있다 (tts.probe_text).
         /// </summary>
-        public static string ProbeText()
+        public static string ProbeText(string keyVoice = VoiceCache.DefaultVoice)
         {
+            RadioVoiceInfo v = RadioVoices.FindByKeyVoice(keyVoice);
             string fallback = null;
-            foreach (PhraseSet set in PhraseLines.All)
+            foreach (PhraseSet set in v != null && v.IsKo ? PhraseLines.Ko : PhraseLines.All)
             {
                 if (set.Pool != "pit_call" || set.Lines == null || set.Lines.Length == 0)
                     continue;
@@ -73,7 +74,7 @@ namespace TeamRadio56.Core.Logic
         {
             if (probe == null)
                 return false;
-            string text = ProbeText();
+            string text = ProbeText(probe.Voice);
             return text != null && probe.ResolveWhole(text, "casual") != null;
         }
 
@@ -117,7 +118,13 @@ namespace TeamRadio56.Core.Logic
         /// </summary>
         public static VoiceRoute CreateRoute(string cacheDir, out string packState)
         {
-            var cache = new VoiceCache(cacheDir);
+            return CreateRoute(cacheDir, VoiceCache.DefaultVoice, out packState);
+        }
+
+        /// <summary>같은 조립 — 목소리(클립 키 voice: "bm_george", "supertonic3|M1")를 정해서.</summary>
+        public static VoiceRoute CreateRoute(string cacheDir, string keyVoice, out string packState)
+        {
+            var cache = new VoiceCache(cacheDir, keyVoice);
             packState = KokoroPackState(cacheDir, cache);
             return RouteFor(cache, packState);
         }
@@ -145,7 +152,7 @@ namespace TeamRadio56.Core.Logic
             foreach (KeyValuePair<string, string> item in PregenSentences.Enumerate(maxTier))
             {
                 if (!File.Exists(Path.Combine(cache.CacheDir,
-                        VoiceCache.SegmentFileName(item.Value, item.Key))))
+                        VoiceCache.SegmentFileName(item.Value, item.Key, cache.Voice))))
                     seg++;
             }
         }

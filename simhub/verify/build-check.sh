@@ -25,10 +25,10 @@ echo "▶ 플러그인 빌드 (스텁 참조)"
 dotnet build src/TeamRadio56.SimHub/TeamRadio56.SimHub.csproj -c Release -v q --nologo \
     -p:SimHubPath="$STUBOUT"
 
-# 경량 플러그인 — 무전은 내장 엔진 + 영어 + kokoro 음성 팩 한 목소리뿐이다. 빠진 기능
-# (파이썬 엔진 모드, edge 온라인 TTS·mp3 재생, Windows 음성, 목소리 섞임, 한국어 무전)이
-# 되살아나면 여기서 멈춘다. 되살리려면 이 목록과 문서를 함께 고친다.
-REMOVED='System\.Speech|System\.Management|EdgeTts|ClientWebSocket|MediaPlayer|TeamRadio56\.Core\.Engine|VoiceKind|IFallbackSpeaker|Messages\.IsKo|SetLanguage|PhraseLines\.Ko\b|TrackNamesEn|KnownTrackEn|BriefingPackOnly'
+# 경량 플러그인 — 무전은 내장 엔진 + 사전 렌더한 음성 팩뿐이다 (목소리는 고른 팩 하나: 영어 kokoro
+# 또는 한국어 supertonic3 남·여). 빠진 기능(파이썬 엔진 모드, edge 온라인 TTS·mp3 재생, Windows 음성,
+# 목소리 섞임)이 되살아나면 여기서 멈춘다. 되살리려면 이 목록과 문서를 함께 고친다.
+REMOVED='System\.Speech|System\.Management|EdgeTts|ClientWebSocket|MediaPlayer|TeamRadio56\.Core\.Engine|VoiceKind|IFallbackSpeaker|TrackNamesEn|KnownTrackEn|BriefingPackOnly'
 LEFTOVERS=$(grep -rnE "$REMOVED" src --include=*.cs --include=*.csproj | grep -v '/bin/\|/obj/' || true)
 if [ -n "$LEFTOVERS" ]; then
     echo "❌ 경량 플러그인에서 뺀 기능이 다시 들어왔습니다:"
@@ -70,6 +70,8 @@ notes = [n.replace("-", "_") for n in
          re.findall(r'const string Note\w+ = "([^"]+)"', read(core + "Logic/VoicePolicy.cs"))]
 chatter = re.findall(r'"([^"]+)"', re.search(r"ChatterChoices = \{([^}]*)\}",
                                              read(core + "Config/PluginSettings.cs")).group(1))
+# 무전 목소리 ID — RadioVoices.All의 new RadioVoiceInfo("id", …) (설정 화면 목록 · 엔진 상태 줄)
+voice_ids = re.findall(r'new RadioVoiceInfo\("([^"]+)"', read(core + "Logic/RadioVoices.cs"))
 def blank(m):
     return re.sub(r"[^\n]", " ", m.group(0))
 # 문자열·문자·주석 속 괄호에 속지 않게 같은 길이 공백으로 지운 사본에서 괄호를 센다
@@ -107,8 +109,9 @@ def guarded_out(marker, enum_name):
     return out or set()
 activities = enum("Update/UpdateController.cs", "UpdateActivity")
 errors = enum("Update/UpdateException.cs", "UpdateErrorKind")
-if not (notes and chatter and activities and errors):
-    bad.append("동적 키의 원천(VoicePolicy.Note*, ChatterChoices, UpdateActivity, UpdateErrorKind)을 못 읽음")
+if not (notes and chatter and activities and errors and voice_ids):
+    bad.append("동적 키의 원천(VoicePolicy.Note*, ChatterChoices, UpdateActivity, UpdateErrorKind, "
+               "RadioVoices)을 못 읽음")
 # 데이터 탭의 속성 설명 — Nightshift.cs 가 Expose(…, "이름", …)로 낸 속성마다 "prop_" + 이름(점은 _, 소문자)
 exposed = re.findall(r'\bExpose\(PropertyGroup\.\w+, "([^"]+)"', read("src/TeamRadio56.SimHub/Nightshift.cs"))
 if len(exposed) < 10 or len(set(exposed)) != len(exposed):
@@ -120,6 +123,7 @@ families = (  # (조립 코드, 키들, 전부 있어야 하나 — 없으면 �
                         if x not in guarded_out('L("upd_err_" +', "UpdateErrorKind")], True),
     ('Choice("choice_")', ["choice_" + c for c in chatter], False),  # 없으면 값 그대로 보인다
     ('L("prop_" +', ["prop_" + n.replace(".", "_").lower() for n in exposed], True),
+    ('Choice("voice_")', ["voice_" + v for v in voice_ids], True),    # 목소리 이름은 늘 번역
 )
 dynamic = set()
 for marker, keys, required in families:

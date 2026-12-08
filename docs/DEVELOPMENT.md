@@ -18,14 +18,29 @@
 ## 플러그인과 파이썬 앱
 
 - **사용자에게 배포하는 것은 SimHub 플러그인**(`simhub/`, C#)이다. 항상 C# 내장 엔진 하나로 돌고,
-  영어 무전을 Kokoro 음성 팩 한 목소리로 낸다. 파이썬이 필요 없다.
+  무전을 고른 목소리의 음성 팩 하나로 낸다 — 영어 Kokoro(George) 또는 한국어 Supertonic 3 남성·여성
+  (`voices.py`). 파이썬이 필요 없다.
 - **저장소 루트의 파이썬 앱**은 레퍼런스 구현(리플레이 회귀의 기준)이자 음성 팩을 렌더하는 도구다.
   사용자에게는 필요 없다.
 
 SimHub 플러그인은 0.18부터 일부러 가볍게 간다 ("lite"): 파이썬 엔진 모드, 온라인(edge)·
-Windows 목소리, 목소리 섞임, LLM 설정, 한국어 무전이 없다. 그런 실험 기능 — Anthropic
-API(본인 키)로 만드는 LLM 멘트, 한국어 무전, edge·ElevenLabs 목소리, 랩 후 섹터 피드백 — 은
-개발·음성 팩 렌더용으로 유지하는 파이썬 앱에만 있다. 예전 플러그인 설정의 해당 항목은 무시된다.
+Windows 목소리, 목소리 섞임, LLM 설정이 없다. 그런 실험 기능 — Anthropic API(본인 키)로 만드는
+LLM 멘트, edge·ElevenLabs 목소리, 랩 후 섹터 피드백 — 은 개발·음성 팩 렌더용으로 유지하는 파이썬
+앱에만 있다. 예전 플러그인 설정의 해당 항목은 무시된다. 한국어 무전은 0.18에 뺐다가 미리 렌더한
+Supertonic 3 음성 팩(남성 M1 · 여성 F4)으로 돌아왔다 — 파이썬 앱의 한국어는 여전히 edge로 말한다.
+
+**한국어 음성 팩 렌더** (Supertonic 3, AI 합성 음성 — 모델 라이선스 OpenRAIL-M):
+
+```bash
+pip install -r tools/requirements-pack-ko.txt
+python tools/pregen_audio.py --voice ko-m1            # 통문장 (모델은 models/supertonic-3에 받는다)
+python tools/pregen_audio.py --voice ko-m1 --segments  # 문장 세그먼트 + 조립 자산
+python tools/pack_audio.py build --voice ko-m1 --cache audio_cache --pack supertonic3-ko-m1-v001 --out dist/audio/supertonic3-ko-m1-v001
+python speech_ko.py --pack                             # 합성 입력 읽기 변환 셀프테스트 + 팩 문장 전체
+```
+
+배포 팩은 Actions → audio-pack (voice=ko-m1|ko-f4)이 만든다 — [simhub/README.md](../simhub/README.md)
+"목소리별 음성 팩".
 
 플러그인과 파이썬 앱을 **동시에 돌리지 않는다** — 둘 다 무전을 낸다. 파이썬 앱과 런처는 플러그인이
 쥔 뮤텍스(`Local\teamradio56-plugin`)를 보면 스스로 물러난다.

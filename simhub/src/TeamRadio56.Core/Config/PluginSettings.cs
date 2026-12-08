@@ -15,15 +15,15 @@ namespace TeamRadio56.Core.Config
     /// (SettingsStore가 리플렉션으로 key=value 파일에 읽고 쓴다 —
     ///  외부 JSON 라이브러리 의존을 만들지 않기 위함.)
     ///
-    /// 플러그인은 항상 C# 내장 엔진 + 영어 무전 + kokoro 음성 팩으로 돈다. 예전 버전이
-    /// 저장한 키(EngineMode, EngineExe/Args, VoiceLanguage, VoiceEngine, EdgeVoice,
-    /// SpeechRatePercent, RadioFx, RadioNoise, Volume, AllowVoiceFallback, Llm*, SpeechLog)는
-    /// 읽을 때 무시되고 다음 저장 때 파일에서 빠진다.
+    /// 플러그인은 항상 C# 내장 엔진 + 고른 목소리의 음성 팩 하나로 돈다 (RadioVoice — 영어 kokoro,
+    /// 한국어 supertonic3 남·여). 예전 버전이 저장한 키(EngineMode, EngineExe/Args, VoiceLanguage,
+    /// VoiceEngine, EdgeVoice, SpeechRatePercent, RadioFx, RadioNoise, Volume, AllowVoiceFallback,
+    /// Llm*, SpeechLog)는 읽을 때 무시되고 다음 저장 때 파일에서 빠진다.
     /// </summary>
     public class PluginSettings
     {
         // -- 언어 --------------------------------------------------------
-        /// <summary>설정 화면 언어 (ko/en) — 플러그인 UI 전용. 무전은 항상 영어.</summary>
+        /// <summary>설정 화면 언어 (ko/en) — 플러그인 UI 전용. 무전 언어는 RadioVoice가 정한다.</summary>
         public string UiLanguage { get; set; } = "ko";
 
         // -- 모듈 --------------------------------------------------------
@@ -38,9 +38,16 @@ namespace TeamRadio56.Core.Config
         /// <summary>끄면 무전을 소리 없이 자막·최근 무전에만 낸다.</summary>
         public bool VoiceEnabled { get; set; } = true;
         /// <summary>
-        /// 음성 팩(오디오 캐시) 폴더. 비우면 자동 탐색: DLL 옆 audio_cache →
+        /// 무전 목소리 (RadioVoices ID) — en-george 영어(kokoro), ko-m1 한국어 남성 · ko-f4 한국어 여성
+        /// (Supertonic 3, AI 합성 음성). 무전 언어도 이것으로 정해지고, 목소리마다 음성 팩을 따로 받는다.
+        /// 모르는 값은 영어로 돈다.
+        /// </summary>
+        public string RadioVoice { get; set; } = "en-george";
+        /// <summary>
+        /// 음성 팩(오디오 캐시) 폴더 — 영어 팩 폴더. 비우면 자동 탐색: DLL 옆 audio_cache →
         /// teamradio56-engine\audio_cache. 어느 쪽도 없으면 DLL 옆 audio_cache
-        /// ([음성 팩 업데이트]가 거기에 설치한다).
+        /// ([음성 팩 업데이트]가 거기에 설치한다). 한국어 목소리 팩은 그 옆 폴더
+        /// (audio_cache_ko_m1 · audio_cache_ko_f4 — 이름에 목소리 꼬리를 붙인다).
         /// </summary>
         public string AudioCacheDir { get; set; } = "";
 
@@ -88,6 +95,18 @@ namespace TeamRadio56.Core.Config
         public static readonly string[] ChatterChoices = { "quiet", "normal", "chatty" };
 
         public static readonly string[] UiLanguageChoices = { "ko", "en" };
+
+        /// <summary>설정 화면 목소리 목록 (RadioVoices 순서).</summary>
+        public static string[] RadioVoiceChoices
+        {
+            get
+            {
+                var ids = new List<string>();
+                foreach (Logic.RadioVoiceInfo v in Logic.RadioVoices.All)
+                    ids.Add(v.Id);
+                return ids.ToArray();
+            }
+        }
     }
 
     /// <summary>

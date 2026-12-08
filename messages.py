@@ -99,10 +99,10 @@ def multi_class_name(cls: str) -> str:
     return class_display(cls) or msg("multi_car")
 
 
-def gap_slot(gap_sec: int) -> object:
-    """traffic_approach 풀의 {gap} 슬롯 — en은 "N second(s)", ko는 숫자."""
+def gap_slot(gap_sec: int) -> str:
+    """traffic_approach 풀의 {gap} 슬롯 — en은 "N second(s)", ko는 숫자 (C# Messages.GapSlot)."""
     if LANG == "ko":
-        return gap_sec
+        return str(gap_sec)
     return f"{gap_sec} second" + ("s" if gap_sec > 1 else "")
 
 
@@ -133,10 +133,10 @@ def laps_text(n) -> str:
     return f"{n} lap" + ("s" if n != 1 else "")
 
 
-def fuel_slot(n: int):
+def fuel_slot(n: int) -> str:
     """연료 풀의 {fuel_laps} 슬롯 — en은 단위 포함, ko는 풀에 '랩'이 있어 숫자만."""
     if LANG == "ko":
-        return n
+        return str(n)
     return laps_text(n)
 
 
@@ -184,9 +184,9 @@ def and_list(items: list[str]) -> str:
 
 
 def join_problems(problems: list[str]) -> str:
-    """en은 문제 하나당 한 문장(첫 글자 대문자) — ko는 기존 ", " 연결 그대로."""
+    """문제 하나당 한 문장 — en은 첫 글자 대문자. 음성 팩이 문제 하나씩 문장 클립으로 조립한다."""
     if LANG == "ko":
-        return ", ".join(problems)
+        return ". ".join(problems)
     return ". ".join(p[:1].upper() + p[1:] for p in problems)
 
 
@@ -421,10 +421,10 @@ _T = {
         "last_lap_report": "이번 랩 {t}.",
         "best_lap_suffix": " 베스트.",
         "status_pos": "P{p}.",
-        "status_gap_ahead": "앞 {g:.1f}초",
-        "status_gap_behind": "뒤 {g:.1f}초",
+        "status_gap_ahead": "앞차 {gs}",
+        "status_gap_behind": "뒤차 {gs}",
         "status_gaps": "{gaps}.",
-        "status_gap_join": ", ",
+        "status_gap_join": ". ",
         "status_fuel": "연료 {n}.",
         "status_tyres": "타이어 {n}.",
         "status_tyres_good": "타이어 아직 좋아.",
@@ -456,6 +456,9 @@ _T = {
         "gap_ahead_closing": "앞차 갭 {gap}. 랩당 {rate:.1f}초씩 접근 중. 갈 수 있어.",
         "gap_ahead_opening": "앞차 {gap}. 벌어지는 중. 무리 금지.",
         "gap_ahead_holding": "앞차 {gap}. 갭 유지. 리듬 그대로.",
+        "coach_quicker_best": "섹터 {n}, {d:.1f}초 빠름, 세션 베스트. 그 감각 그대로.",
+        "coach_quicker": "섹터 {n}, {d:.1f}초 빠름. 그 감각 그대로.",
+        "coach_losing": "섹터 {n}에서 {d:.1f}초 손실. 다음 랩에 찾아오자.",
     },
 }
 
