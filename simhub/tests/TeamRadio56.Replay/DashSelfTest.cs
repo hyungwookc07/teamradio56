@@ -227,7 +227,7 @@ namespace TeamRadio56.Replay
                       && m.Url.AbsolutePath.EndsWith("/" + m.FileName), m.Slug + ": MOZA 주소와 파일 이름 " + m.Url);
                 Check(m.Page("ko") != null && m.Page("en") != null && m.Summary("ko").Length > 0, m.Slug + ": MOZA 페이지·소개");
             }
-            Check(c.Moza.Any(m => m.IsNightshift), "사본에 Nightshift 시리즈 MOZA 대시가 있음 (Nightshift 탭에 받기 카드로)");
+            Check(c.Moza.Any(m => m.IsNightshift), "사본에 Nightshift 시리즈 MOZA 대시가 있음 (대시보드 탭의 Nightshift 쪽에 받기 카드로)");
             foreach (DashEntry e in c.Entries.Where(x => x.Moza != null))
                 Check(e.Moza.Simhub == e, e.Slug + ": 짝인 MOZA 판이 이 대시를 가리킴");
             // 카드 그림 (meta.json screenshot) — 사이트의 대시는 모두 그림이 있다
