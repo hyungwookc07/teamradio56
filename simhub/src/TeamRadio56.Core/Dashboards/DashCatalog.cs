@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
@@ -47,11 +48,45 @@ namespace TeamRadio56.Core.Dashboards
         /// <summary>목록이 적은 짝의 slug — 짝을 맞출 때만 쓴다.</summary>
         internal string PairSlug { get; set; }
 
+        /// <summary>
+        /// 같은 배치의 기기별 판 (목록의 variants) — 카드에서 기기를 골라 그 판을 설치하거나(SimHub) 파일로 받는다(MOZA).
+        /// 이 항목 자신이 기본 판으로 그 안에 있다. 판이 없거나 목록의 판이 쓸 수 없으면 빈 목록 (예전처럼 항목 하나).
+        /// </summary>
+        public IReadOnlyList<DashVariant> Variants { get; internal set; } = new DashVariant[0];
+
+        /// <summary>기기별 판이면 그 판들을 묶은 항목 (카드), 아니면 null.</summary>
+        public DashEntry Parent { get; internal set; }
+
+        /// <summary>판의 id — 기기별 판의 SimHub 항목만 (기본 판도). 아니면 null.</summary>
+        public string VariantId { get; internal set; }
+
+        internal DashCatalog.VariantDto[] VariantDtos { get; set; }
+
         /// <summary>Nightshift 시리즈인가 — 대시보드 탭이 다른 대시와 따로 묶는다.</summary>
         public bool IsNightshift => Series == DashCatalog.SeriesNightshift;
 
         public string Summary(string lang) => lang == "en" ? SummaryEn : SummaryKo;
         public Uri Page(string lang) => lang == "en" ? PageEn : PageKo;
+    }
+
+    /// <summary>
+    /// 기기별 판 하나 — 기기 이름(화면 크기·장비)과 해상도, 그리고 SimHub 판이면 설치할 항목(Simhub), MOZA 판이면 받을
+    /// 항목(Moza). SimHub 판의 항목은 slug 가 "&lt;카드 slug&gt;@&lt;id&gt;" 이고 DashTemplates 폴더가 따로다
+    /// (기본 판은 카드 항목 그대로). 그래서 설치·업데이트·상태는 예전 항목과 똑같이 돈다.
+    /// </summary>
+    public sealed class DashVariant
+    {
+        public string Id { get; internal set; }
+        public string DeviceKo { get; internal set; }
+        public string DeviceEn { get; internal set; }
+        public int Width { get; internal set; }
+        public int Height { get; internal set; }
+        public bool IsDefault { get; internal set; }
+        public DashEntry Simhub { get; internal set; }
+        public MozaEntry Moza { get; internal set; }
+
+        public string Device(string lang) => lang == "en" ? DeviceEn : DeviceKo;
+        public DashShot Shot => Simhub != null ? Simhub.Shot : Moza?.Shot;
     }
 
     /// <summary>
@@ -109,6 +144,7 @@ namespace TeamRadio56.Core.Dashboards
         private static readonly Regex SlugRx = new Regex(@"^[a-z0-9][a-z0-9-]{0,63}$", RegexOptions.CultureInvariant);
         private static readonly Regex FolderRx = new Regex(@"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$", RegexOptions.CultureInvariant);
         private static readonly Regex VersionRx = new Regex(@"^\d+\.\d+\.\d+$", RegexOptions.CultureInvariant);
+        private static readonly Regex VariantIdRx = new Regex(@"^[a-z0-9][a-z0-9-]{0,31}$", RegexOptions.CultureInvariant);
         private static readonly Regex SeriesRx = new Regex(@"^[a-z0-9][a-z0-9-]{0,31}$", RegexOptions.CultureInvariant);
         private static readonly Regex FileRx = new Regex(@"^[A-Za-z0-9][A-Za-z0-9 _.()-]{0,99}\.(mzdash|zip)$",
                                                          RegexOptions.CultureInvariant);
@@ -118,15 +154,21 @@ namespace TeamRadio56.Core.Dashboards
             "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
         };
 
+        /// <summary>카드가 되는 항목 — 목록의 dashboards 순서.</summary>
         public IReadOnlyList<DashEntry> Entries { get; }
+        /// <summary>
+        /// 설치할 수 있는 SimHub 항목 전부 — Entries 와 기기별 판의 항목(기본 판이 아닌 것). 상태·설치·정리는 이것으로.
+        /// </summary>
+        public IReadOnlyList<DashEntry> AllEntries { get; }
         /// <summary>MOZA 대시 — 받아서 파일로 저장만 한다.</summary>
         public IReadOnlyList<MozaEntry> Moza { get; }
         /// <summary>뺀 항목과 이유 — 로그용.</summary>
         public IReadOnlyList<string> Skipped { get; }
 
-        private DashCatalog(List<DashEntry> entries, List<MozaEntry> moza, List<string> skipped)
+        private DashCatalog(List<DashEntry> entries, List<DashEntry> all, List<MozaEntry> moza, List<string> skipped)
         {
             Entries = entries;
+            AllEntries = all;
             Moza = moza;
             Skipped = skipped;
         }
@@ -232,7 +274,132 @@ namespace TeamRadio56.Core.Dashboards
                         break;
                     }
             }
-            return new DashCatalog(entries, moza, skipped);
+            // 기기별 판 — 판 하나가 이상하면 그 판만 빼고, 기본 판이 없거나 남은 판이 둘보다 적으면 판 없이 (예전 카드)
+            var all = new List<DashEntry>(entries);
+            foreach (DashEntry e in entries)
+            {
+                if (e.VariantDtos == null)
+                    continue;
+                List<DashVariant> vs = CheckVariants(e, catalogUrl, moza, folders, skipped);
+                if (vs != null)
+                {
+                    e.Variants = vs;
+                    foreach (DashVariant v in vs)
+                        if (v.Simhub != null && !v.IsDefault)
+                            all.Add(v.Simhub);
+                }
+                e.VariantDtos = null;
+            }
+            return new DashCatalog(entries, all, moza, skipped);
+        }
+
+        /// <summary>항목 e 의 기기별 판. 쓸 수 없으면 null. 쓴 폴더는 folders 에 더한다.</summary>
+        private static List<DashVariant> CheckVariants(DashEntry e, Uri catalogUrl, List<MozaEntry> moza,
+                                                       HashSet<string> folders, List<string> skipped)
+        {
+            var list = new List<DashVariant>();
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            var mine = new List<string>();
+            bool hasDefault = false;
+            foreach (VariantDto v in e.VariantDtos)
+            {
+                string why = null;
+                DashVariant dv = null;
+                if (v == null || v.Id == null || !VariantIdRx.IsMatch(v.Id))
+                    why = "id 이상";
+                else if (!ids.Add(v.Id))
+                    why = "id 가 겹침";
+                else if (v.Width < 100 || v.Width > 8000 || v.Height < 100 || v.Height > 8000)
+                    why = "해상도 이상";
+                else if (string.IsNullOrWhiteSpace(v.Device?.Ko) && string.IsNullOrWhiteSpace(v.Device?.En))
+                    why = "기기 이름 없음";
+                else
+                {
+                    dv = new DashVariant
+                    {
+                        Id = v.Id,
+                        DeviceKo = (v.Device.Ko ?? v.Device.En).Trim(),
+                        DeviceEn = (v.Device.En ?? v.Device.Ko).Trim(),
+                        Width = v.Width,
+                        Height = v.Height,
+                    };
+                    if (v.Format == "moza")
+                    {
+                        foreach (MozaEntry m in moza)
+                            if (m.Slug == v.Slug)
+                                dv.Moza = m;
+                        // 목록의 MOZA 항목과 같은 파일이어야 한다 — 다른 곳의 파일을 받게 하지 않는다
+                        if (dv.Moza == null)
+                            why = "MOZA 판이 목록에 없음";
+                        else if (!string.Equals(v.Sha256, dv.Moza.Sha256, StringComparison.OrdinalIgnoreCase))
+                            why = "MOZA 판의 sha256 이 목록과 다름";
+                    }
+                    else if (v.Format == "simhub" && v.Default)
+                    {
+                        // 기본 판은 이 항목 자신이다
+                        if (hasDefault)
+                            why = "기본 판이 둘";
+                        else if (!string.Equals(v.Folder, e.Folder, StringComparison.OrdinalIgnoreCase)
+                                 || !string.Equals(v.Sha256, e.Sha256, StringComparison.OrdinalIgnoreCase))
+                            why = "기본 판이 항목과 다름";
+                        else
+                        {
+                            hasDefault = true;
+                            dv.IsDefault = true;
+                            dv.Simhub = e;
+                        }
+                    }
+                    else if (v.Format == "simhub")
+                    {
+                        var dto = new EntryDto
+                        {
+                            Slug = e.Slug,
+                            Name = e.Name,
+                            Url = v.Url,
+                            Folder = v.Folder,
+                            Sha256 = v.Sha256,
+                            Size = v.Size,
+                            MinPlugin = e.MinPlugin,
+                            Shot = v.Shot,
+                            ShotSha256 = v.ShotSha256,
+                            ShotSize = v.ShotSize,
+                        };
+                        why = Check(dto, catalogUrl, out DashEntry ve);
+                        if (why == null && (folders.Contains(v.Folder) || mine.Contains(v.Folder, StringComparer.OrdinalIgnoreCase)))
+                            why = "폴더가 다른 항목과 겹침";
+                        if (why == null)
+                        {
+                            ve.Slug = e.Slug + "@" + v.Id;
+                            ve.SummaryKo = e.SummaryKo;
+                            ve.SummaryEn = e.SummaryEn;
+                            ve.PageKo = e.PageKo;
+                            ve.PageEn = e.PageEn;
+                            ve.Series = e.Series;
+                            ve.Parent = e;
+                            ve.VariantId = v.Id;
+                            dv.Simhub = ve;
+                            mine.Add(v.Folder);
+                        }
+                    }
+                    else
+                        why = "형식 이상";
+                }
+                if (why != null)
+                    skipped.Add(e.Slug + " 판 " + (v?.Id ?? "?") + ": " + why);
+                else
+                    list.Add(dv);
+            }
+            if (!hasDefault || list.Count < 2)
+            {
+                skipped.Add(e.Slug + ": 기기별 판을 쓰지 않음 (" + (hasDefault ? "판이 하나뿐" : "기본 판 없음") + ")");
+                return null;
+            }
+            foreach (string f in mine)
+                folders.Add(f);
+            foreach (DashVariant v in list)
+                if (v.IsDefault)
+                    e.VariantId = v.Id;
+            return list;
         }
 
         /// <summary>
@@ -322,6 +489,7 @@ namespace TeamRadio56.Core.Dashboards
                 Series = e.Series != null && SeriesRx.IsMatch(e.Series) ? e.Series : null,
                 Shot = CheckShot(catalogUrl, e.Shot, e.ShotSha256, e.ShotSize),
                 PairSlug = e.Moza,
+                VariantDtos = e.Variants,
             };
             return null;
         }
@@ -411,6 +579,27 @@ namespace TeamRadio56.Core.Dashboards
             [DataMember(Name = "shot")] public string Shot { get; set; }
             [DataMember(Name = "shot_sha256")] public string ShotSha256 { get; set; }
             [DataMember(Name = "shot_size")] public long ShotSize { get; set; }
+            [DataMember(Name = "variants")] public VariantDto[] Variants { get; set; }
+        }
+
+        [DataContract]
+        internal sealed class VariantDto
+        {
+            [DataMember(Name = "id")] public string Id { get; set; }
+            [DataMember(Name = "device")] public PairDto Device { get; set; }
+            [DataMember(Name = "format")] public string Format { get; set; }
+            [DataMember(Name = "width")] public int Width { get; set; }
+            [DataMember(Name = "height")] public int Height { get; set; }
+            [DataMember(Name = "url")] public string Url { get; set; }
+            [DataMember(Name = "folder")] public string Folder { get; set; }
+            [DataMember(Name = "file")] public string File { get; set; }
+            [DataMember(Name = "slug")] public string Slug { get; set; }
+            [DataMember(Name = "sha256")] public string Sha256 { get; set; }
+            [DataMember(Name = "size")] public long Size { get; set; }
+            [DataMember(Name = "default")] public bool Default { get; set; }
+            [DataMember(Name = "shot")] public string Shot { get; set; }
+            [DataMember(Name = "shot_sha256")] public string ShotSha256 { get; set; }
+            [DataMember(Name = "shot_size")] public long ShotSize { get; set; }
         }
 
         [DataContract]
@@ -432,7 +621,7 @@ namespace TeamRadio56.Core.Dashboards
         }
 
         [DataContract]
-        private sealed class PairDto
+        internal sealed class PairDto
         {
             [DataMember(Name = "ko")] public string Ko { get; set; }
             [DataMember(Name = "en")] public string En { get; set; }

@@ -93,9 +93,83 @@
    "folder": "Nightshift_Wheel",
    "sha256": "e2a37d82211323c403cf52ee551879fc37fd1910b3479ac52d1ce66e902ed941",
    "size": 176927,
+   "series": "nightshift",
    "shot": "/dashboards/nightshift-wheel/shot.png",
    "shot_sha256": "1eb2ec0dc40520fa196533cf8aef7606b9ae1cace9da359f8c0fade2f460ed59",
-   "shot_size": 131411
+   "shot_size": 131411,
+   "moza": "nightshift-fsr2",
+   "variants": [
+    {
+     "id": "800x480",
+     "device": {
+      "ko": "5인치 화면",
+      "en": "5\" screen"
+     },
+     "width": 800,
+     "height": 480,
+     "format": "simhub",
+     "url": "/dashboards/nightshift-wheel/Nightshift_Wheel.simhubdash",
+     "folder": "Nightshift_Wheel",
+     "sha256": "e2a37d82211323c403cf52ee551879fc37fd1910b3479ac52d1ce66e902ed941",
+     "size": 176927,
+     "default": true,
+     "shot": "/dashboards/nightshift-wheel/shot.png",
+     "shot_sha256": "1eb2ec0dc40520fa196533cf8aef7606b9ae1cace9da359f8c0fade2f460ed59",
+     "shot_size": 131411
+    },
+    {
+     "id": "1024x600",
+     "device": {
+      "ko": "7인치 화면",
+      "en": "7\" screen"
+     },
+     "width": 1024,
+     "height": 600,
+     "format": "simhub",
+     "url": "/dashboards/nightshift-wheel/variants/Nightshift_Wheel_1024x600.simhubdash",
+     "folder": "Nightshift_Wheel_1024x600",
+     "sha256": "5938f825100f6a6b2f653c60740292ac591f1efb4dd07ce0c903b7d597a2098f",
+     "size": 214410,
+     "shot": "/dashboards/nightshift-wheel/variants/shot-1024x600.png",
+     "shot_sha256": "b4f07f3f826bd5df11ed4ade04e3f6ad154b45797c2a1f308b44577de131db5a",
+     "shot_size": 180259
+    },
+    {
+     "id": "1280x800",
+     "device": {
+      "ko": "8~10인치 태블릿",
+      "en": "8–10\" tablet"
+     },
+     "width": 1280,
+     "height": 800,
+     "format": "simhub",
+     "url": "/dashboards/nightshift-wheel/variants/Nightshift_Wheel_1280x800.simhubdash",
+     "folder": "Nightshift_Wheel_1280x800",
+     "sha256": "e9a68573be4e81057aa249bd436b50f1c0dbc72c65581139122148148523f11b",
+     "size": 253749,
+     "shot": "/dashboards/nightshift-wheel/variants/shot-1280x800.png",
+     "shot_sha256": "95c3dec0b130542fa6be545869d05d859a0652efe3e30fbd1fff4da8ce3a1d04",
+     "shot_size": 239989
+    },
+    {
+     "id": "fsr2",
+     "device": {
+      "ko": "MOZA FSR2 휠",
+      "en": "MOZA FSR2 wheel"
+     },
+     "width": 800,
+     "height": 480,
+     "format": "moza",
+     "slug": "nightshift-fsr2",
+     "url": "/dashboards/nightshift-fsr2/Nightshift_FSR2.mzdash",
+     "file": "Nightshift_FSR2.mzdash",
+     "sha256": "4bd843ff13e1b38daf8c6e504d62df4c90452ed6150ea2b511c2f030a7ea0551",
+     "size": 471965,
+     "shot": "/dashboards/nightshift-fsr2/shot.png",
+     "shot_sha256": "2bed3d2adbb79ebda29858589815d40ec996c7d92011323020709817d90fb8ba",
+     "shot_size": 170563
+    }
+   ]
   }
  ],
  "moza": [
@@ -136,7 +210,8 @@
    "series": "nightshift",
    "shot": "/dashboards/nightshift-fsr2/shot.png",
    "shot_sha256": "2bed3d2adbb79ebda29858589815d40ec996c7d92011323020709817d90fb8ba",
-   "shot_size": 170563
+   "shot_size": 170563,
+   "simhub": "nightshift-wheel"
   },
   {
    "slug": "peugeot-9x8",

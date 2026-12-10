@@ -93,6 +93,8 @@ namespace TeamRadio56.SimHub
         // 대시보드 탭 — 컨트롤러 상태가 바뀌면(참조가 달라지면) 목록을 다시 그린다. 탭 안에서 Nightshift 시리즈와
         // 그 밖의 대시를 골라 본다 (같은 목록을 series 로 나눠 그린다)
         private DashPane _dashPane;
+        /// <summary>기기별 판이 있는 카드에서 고른 판 — 카드 slug → 판 id. 고른 적 없으면 설치된 판, 그것도 없으면 기본 판.</summary>
+        private readonly Dictionary<string, string> _dashPick = new Dictionary<string, string>(StringComparer.Ordinal);
         private bool _dashAsked;
         /// <summary>읽어 둔 카드 그림 — sha256 → 그림 (읽지 못했으면 null).</summary>
         private readonly Dictionary<string, ImageSource> _shotImages = new Dictionary<string, ImageSource>();
@@ -573,7 +575,7 @@ namespace TeamRadio56.SimHub
             if (d != null && d.State.Catalog != null && _dashPane.Sub != null)
             {
                 bool nsUpdate = false, otherUpdate = false;
-                foreach (DashEntry e in d.State.Catalog.Entries)
+                foreach (DashEntry e in d.State.Catalog.AllEntries)
                 {
                     DashStatus status;
                     if (d.State.Status.TryGetValue(e.Slug, out status) && status == DashStatus.UpdateAvailable)
@@ -623,8 +625,16 @@ namespace TeamRadio56.SimHub
                     if (pane.Holds(e))
                         entries.Add(e);
                 }
+                // 기기별 판인 MOZA 대시는 그 카드에서 고른다 — 따로 카드를 만들지 않는다
+                var inVariants = new HashSet<MozaEntry>();
+                foreach (DashEntry e in st.Catalog.Entries)
+                    foreach (DashVariant v in e.Variants)
+                        if (v.Moza != null)
+                            inVariants.Add(v.Moza);
                 foreach (MozaEntry m in st.Catalog.Moza)
                 {
+                    if (inVariants.Contains(m))
+                        continue;
                     if (m.IsNightshift && m.Simhub == null)
                         nsCount++;
                     if (pane.Holds(m))
@@ -659,14 +669,24 @@ namespace TeamRadio56.SimHub
         /// 같은 배치의 MOZA 판이 있으면 같은 카드에서 파일로 받는다. 잘린 모서리는 업데이트 있음 라임, 고친 흔적·
         /// 새 플러그인 필요 호박색, 이 대시(또는 그 MOZA 판)의 설치·저장 실패 빨강.
         /// </summary>
-        private void DashRow(StackPanel list, DashController d, DashState st, DashEntry e)
+        private void DashRow(StackPanel list, DashController d, DashState st, DashEntry card)
         {
+            // 기기별 판이 있으면 고른 판이 이 카드가 다루는 대시다 — SimHub 판은 그 항목을 설치하고, MOZA 판은 파일로 받는다
+            DashVariant pick = PickVariant(card, st);
+            if (pick != null && pick.Moza != null)
+            {
+                MozaRow(list, d, st, pick.Moza, card, pick);
+                return;
+            }
+            DashEntry e = pick?.Simhub ?? card;
+            // 판을 고르는 카드에서는 MOZA 판도 판 하나로 고른다 — 짝 버튼을 따로 두지 않는다
+            MozaEntry pair = card.Variants.Count > 0 ? null : card.Moza;
             DashStatus status;
             if (!st.Status.TryGetValue(e.Slug, out status))
                 status = DashStatus.NotInstalled;
             bool needsPlugin = d.NeedsNewerPlugin(e);
             bool failed = st.Error != null && st.ErrorSlug == e.Slug;
-            bool mozaFailed = e.Moza != null && st.Error != null && st.ErrorSlug == e.Moza.Slug;
+            bool mozaFailed = pair != null && st.Error != null && st.ErrorSlug == pair.Slug;
 
             var buttons = CardButtons();
             // 고친 흔적이 있는 대시는 사이트 것으로 다시 덮는다 — "다시 설치" (덮기 전에 묻는다)
@@ -678,9 +698,9 @@ namespace TeamRadio56.SimHub
             var install = (Button)MakeButton(label, () => InstallDash(e, status), main);
             install.IsEnabled = !st.Busy && d.TemplatesDirExists;
             buttons.Children.Add(install);
-            if (e.Moza != null)
+            if (pair != null)
             {
-                var moza = (Button)MakeButton(L("btn_dash_moza"), () => SaveMoza(e.Moza));
+                var moza = (Button)MakeButton(L("btn_dash_moza"), () => SaveMoza(pair));
                 moza.IsEnabled = !st.Busy;
                 buttons.Children.Add(moza);
             }
@@ -711,6 +731,8 @@ namespace TeamRadio56.SimHub
                 VerticalAlignment = VerticalAlignment.Center,
             });
             info.Children.Add(nameRow);
+            if (pick != null)
+                info.Children.Add(VariantPicker(card, st, pick));
             info.Children.Add(new TextBlock
             {
                 Text = e.Summary(Loc.Lang),
@@ -726,10 +748,10 @@ namespace TeamRadio56.SimHub
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 4, 0, 0),
                 });
-            if (e.Moza != null)
+            if (pair != null)
                 info.Children.Add(new TextBlock
                 {
-                    Text = string.Format(L("dash_moza_pair"), e.Moza.Name),
+                    Text = string.Format(L("dash_moza_pair"), pair.Name),
                     Foreground = Dim,
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 4, 0, 0),
@@ -758,8 +780,8 @@ namespace TeamRadio56.SimHub
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 6, 0, 0),
                 });
-            if (e.Moza != null)
-                MozaNote(info, st, e.Moza);
+            if (pair != null)
+                MozaNote(info, st, pair);
 
             list.Children.Add(new CutPanel
             {
@@ -773,6 +795,85 @@ namespace TeamRadio56.SimHub
                 Margin = new Thickness(0, 0, 0, 10),
                 Child = CardBody(d, e.Shot, page, info),
             });
+        }
+
+        /// <summary>
+        /// 카드의 판 — 고른 적 있으면 그 판, 아니면 이 PC 에 설치된 SimHub 판(먼저 나온 것), 그것도 없으면 기본 판.
+        /// 판이 없는 카드는 null.
+        /// </summary>
+        private DashVariant PickVariant(DashEntry card, DashState st)
+        {
+            if (card.Variants.Count == 0)
+                return null;
+            string id;
+            if (_dashPick.TryGetValue(card.Slug, out id))
+                foreach (DashVariant v in card.Variants)
+                    if (v.Id == id)
+                        return v;
+            foreach (DashVariant v in card.Variants)
+            {
+                DashStatus status;
+                if (v.Simhub != null && st.Status != null && st.Status.TryGetValue(v.Simhub.Slug, out status)
+                    && status != DashStatus.NotInstalled)
+                    return v;
+            }
+            foreach (DashVariant v in card.Variants)
+                if (v.IsDefault)
+                    return v;
+            return card.Variants[0];
+        }
+
+        /// <summary>
+        /// 기기 고르기 — "기기" 와 콤보 하나. 항목은 "기기 이름 · 가로×세로 · 형식", 이 PC 에 설치된 SimHub 판은 그 상태를
+        /// 붙인다. 고르면 카드를 그 판으로 다시 그린다.
+        /// </summary>
+        private FrameworkElement VariantPicker(DashEntry card, DashState st, DashVariant pick)
+        {
+            var pickRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+            pickRow.Children.Add(new TextBlock
+            {
+                Text = L("dash_device"),
+                Foreground = Dim,
+                FontSize = 12.5,
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            var combo = new ComboBox { MinWidth = 260, VerticalAlignment = VerticalAlignment.Center, IsEnabled = !st.Busy };
+            int index = 0;
+            for (int i = 0; i < card.Variants.Count; i++)
+            {
+                DashVariant v = card.Variants[i];
+                string text = v.Device(Loc.Lang) + " · " + v.Width.ToString(CultureInfo.InvariantCulture) + "×"
+                              + v.Height.ToString(CultureInfo.InvariantCulture) + " · " + (v.Moza != null ? "MOZA" : "SimHub");
+                DashStatus status;
+                if (v.Simhub != null && st.Status != null && st.Status.TryGetValue(v.Simhub.Slug, out status)
+                    && status != DashStatus.NotInstalled)
+                {
+                    Brush ignored;
+                    text += " — " + DashStatusText(status, out ignored);
+                }
+                combo.Items.Add(text);
+                if (ReferenceEquals(v, pick))
+                    index = i;
+            }
+            combo.SelectedIndex = index;
+            combo.SelectionChanged += (s, ev) =>
+            {
+                int i = combo.SelectedIndex;
+                if (i < 0 || i >= card.Variants.Count)
+                    return;
+                _dashPick[card.Slug] = card.Variants[i].Id;
+                // 콤보의 이벤트가 끝난 뒤에 카드를 다시 그린다 (이 콤보가 그 안에 있다)
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    DashPane pane = VisibleDashPane();
+                    if (pane != null)
+                        pane.Drawn = null;
+                    RefreshDash();
+                }));
+            };
+            pickRow.Children.Add(combo);
+            return pickRow;
         }
 
         /// <summary>카드의 버튼 줄 — 소개 아래, 왼쪽부터.</summary>
@@ -888,7 +989,8 @@ namespace TeamRadio56.SimHub
         /// 짝 없는 MOZA 대시 하나 — 플러그인은 설치하지 않는다. 왼쪽에 그림, 이름과 "MOZA Pit House용", 소개,
         /// [MOZA 판 받기]·[사이트에서 보기], 진행·결과 한 줄. 잘린 모서리는 저장 실패 빨강만.
         /// </summary>
-        private void MozaRow(StackPanel list, DashController d, DashState st, MozaEntry m)
+        private void MozaRow(StackPanel list, DashController d, DashState st, MozaEntry m,
+                             DashEntry card = null, DashVariant pick = null)
         {
             var buttons = CardButtons();
             var save = (Button)MakeButton(L("btn_dash_moza"), () => SaveMoza(m), true);
@@ -902,7 +1004,7 @@ namespace TeamRadio56.SimHub
             var nameRow = new WrapPanel();
             nameRow.Children.Add(new TextBlock
             {
-                Text = m.Name,
+                Text = card != null ? card.Name : m.Name,
                 FontFamily = NsTheme.Display,
                 FontSize = 17,
                 FontWeight = FontWeights.SemiBold,
@@ -919,9 +1021,11 @@ namespace TeamRadio56.SimHub
                 VerticalAlignment = VerticalAlignment.Center,
             });
             info.Children.Add(nameRow);
+            if (pick != null)
+                info.Children.Add(VariantPicker(card, st, pick));
             info.Children.Add(new TextBlock
             {
-                Text = m.Summary(Loc.Lang),
+                Text = card != null ? card.Summary(Loc.Lang) : m.Summary(Loc.Lang),
                 Foreground = Dim,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 4, 0, 0),

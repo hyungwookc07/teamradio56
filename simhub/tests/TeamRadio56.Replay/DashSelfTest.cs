@@ -31,6 +31,7 @@ namespace TeamRadio56.Replay
             {
                 Section("목록 읽기", Catalog);
                 Section("MOZA 목록과 짝", MozaCatalog);
+                Section("기기별 판 (variants)", Variants);
                 if (samplePath != null)
                     Section("사이트가 내는 목록 사본 (" + Path.GetFileName(samplePath) + ")", () => Sample(samplePath));
                 Section("설치 — 새로, 같은 것 다시, 바뀐 파일만", Install);
@@ -40,6 +41,7 @@ namespace TeamRadio56.Replay
                 Section("설치 기록·상태", RecordsAndStatus);
                 Section("컨트롤러 (가짜 다운로더)", Controller);
                 Section("MOZA 판 받아 저장", MozaSave);
+                Section("기기별 판 설치 (컨트롤러)", VariantController);
                 Section("카드 그림 — 목록, 받기·확인·캐시", Shots);
             }
             finally
@@ -91,7 +93,7 @@ namespace TeamRadio56.Replay
         private static void Catalog()
         {
             DashCatalog c = DashCatalog.Parse(Cat(
-                Entry("one", "One_Dash", ShaA, extra: ",\"min_plugin\":\"0.21.0\",\"variants\":[{\"w\":1}]"),
+                Entry("one", "One_Dash", ShaA, extra: ",\"min_plugin\":\"0.21.0\",\"future\":[{\"w\":1}]"),
                 Entry("two", "Two Dash", ShaB.ToUpperInvariant())), CatalogUrl);
             Check(c.Entries.Count == 2 && c.Skipped.Count == 0, "항목 2개 (모르는 필드는 무시)");
             DashEntry one = c.Entries[0];
@@ -204,6 +206,71 @@ namespace TeamRadio56.Replay
                   && !DashCatalog.IsSafeFileName("x.mzdash ") && !DashCatalog.IsSafeFileName(null), "파일 이름 검사");
         }
 
+        private static string Variant(string id, string format, string extra) =>
+            "{\"id\":\"" + id + "\",\"device\":{\"ko\":\"" + id + " 기기\",\"en\":\"" + id + " device\"},"
+            + "\"format\":\"" + format + "\",\"width\":1024,\"height\":600" + extra + "}";
+
+        private static string SimhubVariant(string id, string folder, string sha, bool def = false, long size = 100) =>
+            Variant(id, "simhub", ",\"url\":\"/dashboards/wheel/variants/" + folder + ".simhubdash\",\"folder\":\"" + folder
+                    + "\",\"sha256\":\"" + sha + "\",\"size\":" + size + (def ? ",\"default\":true" : ""));
+
+        private static void Variants()
+        {
+            string ShaC = new string('c', 64);
+            string vs(params string[] v) => ",\"series\":\"nightshift\",\"moza\":\"fsr2\",\"variants\":[" + string.Join(",", v) + "]";
+            string fsr2 = Moza("fsr2", "Nightshift_FSR2.mzdash", ShaB, extra: ",\"simhub\":\"wheel\"");
+            string mozaV = Variant("fsr2", "moza", ",\"slug\":\"fsr2\",\"sha256\":\"" + ShaB + "\",\"file\":\"Nightshift_FSR2.mzdash\"");
+
+            DashCatalog c = DashCatalog.Parse(CatWithMoza(new[]
+            {
+                Entry("wheel", "Wheel", ShaA, extra: vs(SimhubVariant("small", "Wheel", ShaA, def: true),
+                                                         SimhubVariant("big", "Wheel_Big", ShaC), mozaV)),
+                Entry("ipad", "Ipad", ShaA),
+            }, fsr2), CatalogUrl);
+            Check(c.Skipped.Count == 0, "뺀 것 없음 (" + string.Join("; ", c.Skipped) + ")");
+            DashEntry wheel = c.Entries[0];
+            Check(c.Entries.Count == 2, "카드는 항목 수 그대로 (판은 카드가 아님)");
+            Check(wheel.Variants.Count == 3 && wheel.VariantId == "small", "판 3개, 이 항목은 기본 판");
+            DashVariant small = wheel.Variants[0], big = wheel.Variants[1], moza = wheel.Variants[2];
+            Check(small.IsDefault && small.Simhub == wheel, "기본 판 = 항목 자신");
+            Check(big.Simhub != null && big.Simhub.Slug == "wheel@big" && big.Simhub.Folder == "Wheel_Big"
+                  && big.Simhub.Parent == wheel && big.Simhub.Sha256 == ShaC
+                  && big.Simhub.Url.AbsoluteUri.EndsWith("/dashboards/wheel/variants/Wheel_Big.simhubdash"),
+                  "SimHub 판은 따로 항목 (slug wheel@big, 자기 폴더)");
+            Check(big.Simhub.IsNightshift && big.Simhub.Name == wheel.Name && big.Simhub.Summary("en") == "English",
+                  "판 항목은 카드의 이름·시리즈·소개");
+            Check(moza.Moza == c.Moza[0] && moza.Simhub == null && moza.Device("en") == "fsr2 device"
+                  && moza.Width == 1024, "MOZA 판은 목록의 MOZA 항목");
+            Check(c.AllEntries.Count == 3 && c.AllEntries.Any(e => e.Slug == "wheel@big"), "AllEntries 에 판 항목이 더해짐");
+            Check(c.Entries[1].Variants.Count == 0, "판 없는 항목은 빈 목록");
+
+            // 판 하나가 이상하면 그 판만 뺀다
+            c = DashCatalog.Parse(CatWithMoza(new[]
+            {
+                Entry("wheel", "Wheel", ShaA, extra: vs(SimhubVariant("small", "Wheel", ShaA, def: true),
+                    SimhubVariant("big", "Wheel_Big", ShaC),
+                    SimhubVariant("clash", "Ipad", ShaC),                         // 다른 항목의 폴더
+                    SimhubVariant("big", "Wheel_Big2", ShaC),                     // id 겹침
+                    SimhubVariant("bad", "../x", ShaC),                           // 폴더 이름
+                    Variant("far", "simhub", ",\"url\":\"https://evil.example/x.simhubdash\",\"folder\":\"Far\",\"sha256\":\"" + ShaC + "\",\"size\":1"),
+                    Variant("ghost", "moza", ",\"slug\":\"nowhere\",\"sha256\":\"" + ShaB + "\""),
+                    Variant("swap", "moza", ",\"slug\":\"fsr2\",\"sha256\":\"" + ShaC + "\""))),
+                Entry("ipad", "Ipad", ShaA),
+            }, fsr2), CatalogUrl);
+            Check(c.Entries[0].Variants.Count == 2 && c.Skipped.Count == 6,
+                  "이상한 판 6개만 빠짐 (남은 " + c.Entries[0].Variants.Count + ", 뺀 것 " + string.Join("; ", c.Skipped) + ")");
+
+            // 기본 판이 없거나 판이 하나뿐이면 판 없이 (예전 카드)
+            c = DashCatalog.Parse(CatWithMoza(new[]
+            {
+                Entry("wheel", "Wheel", ShaA, extra: vs(SimhubVariant("big", "Wheel_Big", ShaC), mozaV)),
+                Entry("solo", "Solo", ShaA, extra: ",\"variants\":[" + SimhubVariant("only", "Solo", ShaA, def: true) + "]"),
+                Entry("liar", "Liar", ShaA, extra: ",\"variants\":[" + SimhubVariant("x", "Liar", ShaC, def: true) + "," + SimhubVariant("y", "Liar_Y", ShaC) + "]"),
+            }, fsr2), CatalogUrl);
+            Check(c.Entries.All(e => e.Variants.Count == 0) && c.AllEntries.Count == 3, "기본 판 없음·판 하나·기본 판이 항목과 다름 → 판 없이");
+            Check(c.Entries.Count == 3 && c.Entries[0].Moza != null, "항목과 짝은 그대로");
+        }
+
         private static void Sample(string path)
         {
             DashCatalog c = DashCatalog.Parse(File.ReadAllText(path, Encoding.UTF8), CatalogUrl);
@@ -236,6 +303,17 @@ namespace TeamRadio56.Replay
                       e.Slug + ": 카드 그림 " + e.Shot?.Url);
             foreach (MozaEntry m in c.Moza)
                 Check(m.Shot != null && m.Shot.Url.AbsolutePath.EndsWith(".png"), m.Slug + ": MOZA 카드 그림 " + m.Shot?.Url);
+            // 기기별 판 (meta.json variants) — 사본의 Nightshift Wheel 은 크기별 SimHub 판과 MOZA FSR2 판을 싣는다
+            DashEntry multi = c.Entries.FirstOrDefault(e => e.Variants.Count > 0);
+            Check(multi != null, "사본에 기기별 판이 있는 항목이 있음");
+            if (multi != null)
+            {
+                Check(multi.Variants.Count(v => v.IsDefault) == 1 && multi.Variants.Any(v => v.Moza != null)
+                      && multi.Variants.Count(v => v.Simhub != null) >= 2, multi.Slug + ": 기본 판 하나, SimHub 판 둘 이상, MOZA 판");
+                foreach (DashVariant v in multi.Variants)
+                    Check(v.Shot != null && v.Device("ko").Length > 0 && v.Device("en").Length > 0 && v.Width > 0,
+                          multi.Slug + "/" + v.Id + ": 그림·기기 이름·해상도");
+            }
         }
 
         // -- 설치 ----------------------------------------------------------------
@@ -549,6 +627,38 @@ namespace TeamRadio56.Replay
             Directory.Delete(Path.Combine(templates, "Night"), true);
             Check(new DashController(templates, recordPath, work, dl, CatalogUrl, "0.20.1-lite").State.Installed == 0,
                   "폴더를 지우면 설치 0개 (기록만 남음)");
+        }
+
+        private static void VariantController()
+        {
+            string templates = NewDir("var-templates");
+            string pluginDir = NewDir("var-plugin");
+            string work = Path.Combine(_root, "var-work");
+            string recordPath = Path.Combine(pluginDir, DashRecords.FileName);
+            var dl = new FakeDownloader();
+            byte[] small = File.ReadAllBytes(Zip(("Wheel/Wheel.djson", "{\"w\":800}")));
+            byte[] big = File.ReadAllBytes(Zip(("Wheel_Big/Wheel_Big.djson", "{\"w\":1280}")));
+            string smallSha = Sha256Util.OfBytes(small), bigSha = Sha256Util.OfBytes(big);
+            dl.Files[CatalogUrl.AbsoluteUri] = B(Cat(Entry("wheel", "Wheel", smallSha, small.Length, extra:
+                ",\"variants\":[" + SimhubVariant("small", "Wheel", smallSha, def: true, size: small.Length) + ","
+                + SimhubVariant("big", "Wheel_Big", bigSha, size: big.Length) + "]")));
+            dl.Files["https://simracing-utils.pages.dev/dashboards/wheel/Wheel.simhubdash"] = small;
+            dl.Files["https://simracing-utils.pages.dev/dashboards/wheel/variants/Wheel_Big.simhubdash"] = big;
+            var ctl = new DashController(templates, recordPath, work, dl, CatalogUrl, "0.22.0-lite");
+            ctl.Refresh();
+            Check(ctl.State.Error == null && ctl.State.Status["wheel"] == DashStatus.NotInstalled
+                  && ctl.State.Status["wheel@big"] == DashStatus.NotInstalled, "판마다 상태 (wheel, wheel@big)");
+            ctl.Install("wheel@big");
+            Check(ctl.State.Error == null && ctl.State.InstalledSlug == "wheel@big", "큰 판 설치 (" + ctl.State.Error + ")");
+            Check(File.Exists(Path.Combine(templates, "Wheel_Big", "Wheel_Big.djson")) && !Directory.Exists(Path.Combine(templates, "Wheel")),
+                  "그 판의 폴더에만 설치");
+            Check(ctl.State.Status["wheel@big"] == DashStatus.Installed && ctl.State.Status["wheel"] == DashStatus.NotInstalled,
+                  "설치한 판만 Installed");
+            ctl.Install("wheel");
+            Check(ctl.State.Status["wheel"] == DashStatus.Installed && ctl.State.Status["wheel@big"] == DashStatus.Installed
+                  && ctl.State.Installed == 2, "두 판을 나란히 설치할 수 있음");
+            Check(DashRecords.Load(recordPath).TryGetValue("Wheel_Big", out DashRecord rec) && rec.Slug == "wheel@big",
+                  "판의 설치 기록은 판 slug 로");
         }
 
         private static void MozaSave()
