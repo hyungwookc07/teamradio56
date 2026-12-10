@@ -41,6 +41,7 @@ namespace TeamRadio56.Replay
                 Section("Stop — 끊긴 재생은 무음 기록이 아님", Stops);
                 Section("재생 게이트 — 두 발화기도 한 줄로", Gate);
                 Section("보이스 워커 — 최근 무전에 무음 표시", Worker);
+                Section("한국어 목소리 팩 — 목소리마다 클립 키·확인 문장이 따로", KoreanVoices);
             }
             finally
             {
@@ -466,6 +467,44 @@ namespace TeamRadio56.Replay
         }
 
         // -- 공통 --------------------------------------------------------------
+
+        private static void KoreanVoices()
+        {
+            RadioVoiceInfo m1 = RadioVoices.Get("ko-m1"), f4 = RadioVoices.Get("ko-f4");
+            Check(m1.KeyVoice == "supertonic3|M1" && f4.KeyVoice == "supertonic3|F4"
+                  && RadioVoices.Default.KeyVoice == VoiceCache.DefaultVoice, "클립 키 목소리");
+            Check(RadioVoices.Get("??").Id == "en-george" && RadioVoices.Find("??") == null, "모르는 목소리 → 영어");
+            string koProbe = VoicePolicy.ProbeText(m1.KeyVoice);
+            Check(koProbe != null && koProbe != VoicePolicy.ProbeText() && koProbe.Any(c => c >= '가' && c <= '힣'),
+                  "한국어 팩 확인 문장 = ko 멘트 풀 pit_call 첫 줄");
+            Check(VoiceCache.WholeFileName("x", "casual", m1.KeyVoice) != VoiceCache.WholeFileName("x", "casual")
+                  && VoiceCache.WholeFileName("x", "casual", m1.KeyVoice)
+                     != VoiceCache.WholeFileName("x", "casual", f4.KeyVoice)
+                  && VoiceCache.SegmentFileName("x.", "urgent", m1.KeyVoice)
+                     != VoiceCache.SegmentFileName("x.", "urgent", f4.KeyVoice),
+                  "같은 문장도 목소리마다 다른 파일명 (통문장·세그먼트)");
+
+            // ko-m1 팩 폴더: 확인 문장 _rfx3 하나 + 표식
+            string dir = Path.Combine(_root, "ko-m1");
+            Directory.CreateDirectory(dir);
+            WriteWav(Path.Combine(dir, VoiceCache.WholeFxFileName(koProbe, "casual", m1.KeyVoice)), 800);
+            Check(VoicePolicy.KokoroPackState(dir, new VoiceCache(dir, m1.KeyVoice)) == VoicePolicy.PackOk,
+                  "표식 없이 확인 문장(ko-m1 키)만 → ok");
+            Check(VoicePolicy.KokoroPackState(dir, new VoiceCache(dir, f4.KeyVoice)) == VoicePolicy.PackNone
+                  && VoicePolicy.KokoroPackState(dir, new VoiceCache(dir)) == VoicePolicy.PackNone,
+                  "다른 목소리(F4·영어)로 보면 팩 없음");
+            string state;
+            VoiceRoute route = VoicePolicy.CreateRoute(dir, m1.KeyVoice, out state);
+            var player = new FakePlayer();
+            var radio = new RadioVoice(route, player);
+            Check(state == VoicePolicy.PackOk && radio.Speak(koProbe, "casual", false) == SpeakResult.Played
+                  && player.Files.Count == 1, "ko-m1 경로 → 한국어 확인 문장 재생");
+            Check(radio.Speak(koProbe, "urgent", false) == SpeakResult.Dropped && player.Files.Count == 1,
+                  "톤이 다르면 다른 클립 — 없으면 무음 (다른 톤·목소리로 대신하지 않음)");
+            var f4Radio = new RadioVoice(VoicePolicy.CreateRoute(dir, f4.KeyVoice, out state), new FakePlayer());
+            Check(state == VoicePolicy.PackNone && f4Radio.Speak(koProbe, "casual", false) == SpeakResult.Dropped
+                  && f4Radio.LastReason == VoiceRoute.ReasonNoPack, "F4 경로는 M1 클립을 쓰지 않는다 → 무음");
+        }
 
         private static void Section(string name, Action body)
         {

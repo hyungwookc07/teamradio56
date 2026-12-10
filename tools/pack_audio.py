@@ -4,8 +4,10 @@ en 코코로 음성 팩 도구 — audio_cache → 독립 zip 여러 개 → voi
 설정 화면 [음성 팩 업데이트]가 받는 zip을 만들고 검증한다 (audio-pack 워크플로,
 릴리스 게이트, replay-check 셀프테스트가 쓴다).
 
-  build      캐시에서 팩에 들어갈 파일만 골라 크기 한도로 나눠 zip, 기술자 갱신
-  verify     zip 폴더를 기술자(이름·sha256·크기)와 대조, 루트 *.wav만인지 확인
+  build      캐시에서 팩에 들어갈 파일만 골라 크기 한도로 나눠 zip, 기술자 갱신.
+             --prev-dir(이전 팩 zip 폴더)를 주면 변경분 zip도 — 이전 팩에 없던 이름의 클립만
+             (클립 이름 = 목소리·톤·문장·효과 버전의 해시라 이름이 같으면 같은 소리다)
+  verify     zip 폴더를 기술자(이름·sha256·크기)와 대조, 루트 *.wav만인지 확인 (변경분 zip 포함)
   expected   팩에 들어가야 할 파일 이름 집합 (게이트와 같은 열거기)
   descriptor 기술자 해석 결과를 셸에서 읽기 좋게 출력
   next-id    다음 팩 ID (숫자 꼬리 +1, 자릿수 유지, 다른 집합으로 배포된 ID 건너뜀)
@@ -15,8 +17,9 @@ verify / descriptor / next-id / selftest는 표준 라이브러리만 쓴다 (py
 있게 저장소 모듈은 expected/build에서만 불러온다).
 
 사용법: python tools/pack_audio.py build --cache audio_cache --pack kokoro-v016 --out dist/audio/kokoro-v016
-                                       [--descriptor voice_lines/audio_pack.txt --tag audio-kokoro-v016]
-        python tools/pack_audio.py verify --dir DIR --descriptor FILE [--expect-names FILE]
+                                       [--descriptor voice_lines/audio_pack.txt --tag audio-kokoro-v016
+                                        [--prev-dir 이전팩zip폴더]]
+        python tools/pack_audio.py verify --dir DIR --descriptor FILE [--expect-names FILE] [--no-delta]
         python tools/pack_audio.py expected --out FILE
         python tools/pack_audio.py descriptor --print FILE
         python tools/pack_audio.py next-id kokoro-v015 [--expect-names FILE]
@@ -74,6 +77,13 @@ def zip_names(pack: str, n: int) -> list:
     return [f"teamradio56_{stem}_{i}of{n}.zip" for i in range(1, n + 1)]
 
 
+def delta_zip_name(pack: str, base: str) -> str:
+    """변경분 zip 이름 — teamradio56_<새 팩>_from_<이전 팩>.zip (zip_names와 같은 줄기 규칙)."""
+    def stem(x):
+        return x.replace("-", "_").replace(".", "_")
+    return f"teamradio56_{stem(pack)}_from_{stem(base)}.zip"
+
+
 def next_pack_id(pack: str, expected=None, known=None) -> str:
     """release 워크플로가 새 팩을 렌더할 때의 ID — 숫자 꼬리 +1, 자릿수 유지
     (kokoro-v015 → kokoro-v016). 다른 멘트 집합으로 배포된 ID(KNOWN_NAME_SETS)는 건너뛴다.
@@ -110,22 +120,29 @@ def asset_names() -> tuple:
     return tuple(ASSET_NAMES)
 
 
-def expected_names(tiers=(1, 2, 3), voice: str = "bm_george") -> set:
-    """런타임이 팩에서 찾는 파일 전체 — 통문장 _rfx + 문장 세그먼트 + 조립 자산."""
+def expected_names(tiers=(1, 2, 3), voice_id: str = "en-george") -> set:
+    """런타임이 팩에서 찾는 파일 전체 — 통문장 _rfx + 문장 세그먼트 + 조립 자산.
+    voice_id는 무전 목소리 (voices.py) — 그 언어의 멘트를 그 목소리의 클립 키로."""
     _repo_imports()
     import radiofx
+    import voices
     from messages import set_language
     from radio_assemble import ASSET_NAMES, segment_file_name
     from tts import _cache_path
     from voice import PhrasePool, iter_pregen_sentences, iter_pregen_texts, lines_file
 
-    set_language("en")
-    names = set()
-    for tone, text in set(iter_pregen_texts(PhrasePool(lines_file("en")))):
-        raw = os.path.basename(_cache_path("", f"kokoro|{voice}|{tone}|{text}", ext="wav"))
-        names.add(os.path.splitext(raw)[0] + f"_rfx{radiofx.VERSION}.wav")
-    for tone, s in set(iter_pregen_sentences(tuple(tiers))):
-        names.add(segment_file_name(s, tone, voice))
+    v = voices.get(voice_id)
+    set_language(v.lang)
+    try:
+        names = set()
+        for tone, text in set(iter_pregen_texts(PhrasePool(lines_file(v.lang)))):
+            raw = os.path.basename(_cache_path("", voices.clip_key(v.key_voice, tone, text),
+                                               ext="wav"))
+            names.add(os.path.splitext(raw)[0] + f"_rfx{radiofx.VERSION}.wav")
+        for tone, s in set(iter_pregen_sentences(tuple(tiers))):
+            names.add(segment_file_name(s, tone, v.key_voice))
+    finally:
+        set_language("en")
     names.update(ASSET_NAMES)
     return names
 
@@ -225,6 +242,46 @@ def build_pack(cache: str, pack: str, out: str, expected, max_bytes: int = MAX_B
     return assets
 
 
+def zip_entries(folder: str, assets) -> set:
+    """기술자 asset 줄의 zip들을 확인하고(크기·sha256·루트 *.wav) 항목 이름 합집합."""
+    names = set()
+    for name, sha, size in assets:
+        p = os.path.join(folder, name)
+        if not os.path.isfile(p):
+            raise PackError(f"zip이 없음: {name}")
+        if os.path.getsize(p) != size or sha256_file(p) != sha:
+            raise PackError(f"크기·sha256이 기술자와 다름: {name}")
+        names.update(_check_zip_entries(p, name))
+    return names
+
+
+def build_delta(cache: str, pack: str, base: str, prev_names, expected, out: str,
+                max_bytes: int = MAX_BYTES):
+    """이전 팩(base)을 가진 사용자가 받을 변경분 zip — 새 팩에만 있는 이름의 클립.
+
+    (이전 팩, zip 이름, sha256, 크기)를 돌려준다. 변경분이 zip 하나 한도(max_bytes, 비압축)를 넘으면(무전 효과 버전이 바뀌어 전부 새 이름 등)
+    받을 이득이 없어 None — 그 사용자도 전체 팩을 받는다. 이름만 빠진 경우(새 클립 0개)도 빈 zip을
+    낸다: 받으면 표식만 바뀐다."""
+    if not is_safe_name(base) or base == pack:
+        return None
+    new = sorted(set(expected) - set(prev_names))
+    total = sum(os.path.getsize(os.path.join(cache, n)) for n in new)
+    if total > max_bytes:
+        print(f"변경분 {len(new)}개 ({total / 1048576:.1f} MB)가 zip 하나 한도를 넘음 — 변경분 zip 없이 전체 팩만",
+              file=sys.stderr)
+        return None
+    name = delta_zip_name(pack, base)
+    zpath = os.path.join(out, name)
+    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as zf:
+        for n in new:
+            zf.write(os.path.join(cache, n), n)
+    if _check_zip_entries(zpath, name) != new:
+        raise PackError(f"{name}: 항목이 기대와 다름")
+    size = os.path.getsize(zpath)
+    print(f"변경분 {base} → {pack}: 클립 {len(new)}개 → {name} ({size / 1048576:.2f} MB)", file=sys.stderr)
+    return (base, name, sha256_file(zpath), size)
+
+
 # ── 기술자 ───────────────────────────────────────────────────────────────
 
 def _read_text(path: str) -> str:
@@ -234,9 +291,10 @@ def _read_text(path: str) -> str:
     return text[1:] if text.startswith("﻿") else text
 
 
-def parse_descriptor(text: str) -> dict:
-    """release.ps1·ReleaseCheck와 같은 규칙."""
-    d = {"pack": "", "tag": "", "assets": []}
+def parse_descriptor(text: str, allow_empty: bool = False) -> dict:
+    """release.ps1·ReleaseCheck와 같은 규칙. allow_empty면 줄이 하나도 없는 기술자(아직 팩을 낸 적
+    없는 목소리 — 주석만)를 pack=""로 받는다 (pack/tag/asset 중 일부만 있으면 그래도 거부)."""
+    d = {"pack": "", "tag": "", "assets": [], "delta": None}
     seen = set()
     for raw in text.lstrip("﻿").split("\n"):
         line = raw.strip()
@@ -265,20 +323,46 @@ def parse_descriptor(text: str) -> dict:
                 raise PackError(f"asset 이름 중복: {name}")
             seen.add(name)
             d["assets"].append((name, sha, int(size)))
+        elif key == "delta":
+            # 변경분 zip — 이전 팩,이름,sha256,크기 (선택, 하나만)
+            parts = val.split(",")
+            if len(parts) != 4:
+                raise PackError(f"delta 줄은 이전팩,이름,sha256,크기: {line}")
+            base, name, sha, size = (x.strip() for x in parts)
+            sha = sha.lower()
+            if d["delta"] is not None:
+                raise PackError("delta 줄이 두 개")
+            if not is_safe_name(base):
+                raise PackError(f"delta 이전 팩 이름이 잘못됨: {base}")
+            if not is_safe_name(name) or not name.lower().endswith(".zip"):
+                raise PackError(f"delta 이름이 잘못됨: {name}")
+            if not re.fullmatch(r"[0-9a-f]{64}", sha):
+                raise PackError(f"delta sha256이 잘못됨: {name}")
+            if not re.fullmatch(r"[0-9]+", size) or int(size) <= 0:
+                raise PackError(f"delta 크기가 잘못됨: {name}")
+            d["delta"] = (base, name, sha, int(size))
         else:
             raise PackError(f"audio_pack.txt에 모르는 키: {key}")
+    if allow_empty and not d["pack"] and not d["tag"] and not d["assets"] and d["delta"] is None:
+        return d
     if not is_safe_name(d["pack"]):
         raise PackError(f"pack이 비었거나 잘못됨: {d['pack']!r}")
     if not is_safe_name(d["tag"]):
         raise PackError(f"tag가 비었거나 잘못됨: {d['tag']!r}")
     if not d["assets"]:
         raise PackError("asset 줄이 없음")
+    if d["delta"] is not None:
+        if d["delta"][1] in seen:
+            raise PackError(f"delta 이름이 asset과 같음: {d['delta'][1]}")
+        if d["delta"][0] == d["pack"]:
+            raise PackError("delta의 이전 팩이 이 팩과 같음")
     return d
 
 
-def rewrite_descriptor(text: str, pack: str, tag: str, assets) -> str:
-    """pack/tag/asset 줄만 바꾸고 주석·빈 줄은 그대로 둔다 (asset 묶음은 첫 asset 자리)."""
-    parse_descriptor(text)  # 모르는 키 등은 여기서 거부
+def rewrite_descriptor(text: str, pack: str, tag: str, assets, delta=None) -> str:
+    """pack/tag/asset/delta 줄만 바꾸고 주석·빈 줄은 그대로 둔다 (asset 묶음은 첫 asset 자리,
+    delta 줄은 그 바로 뒤 — 옛 delta 줄은 지운다. delta가 None이면 delta 줄 없음)."""
+    parse_descriptor(text, allow_empty=True)  # 모르는 키 등은 여기서 거부 (첫 팩은 줄이 없다)
     out = []
     placed = False
     for raw in text.lstrip("﻿").replace("\r\n", "\n").split("\n"):
@@ -291,9 +375,25 @@ def rewrite_descriptor(text: str, pack: str, tag: str, assets) -> str:
         elif key == "asset":
             if not placed:
                 out.extend(f"asset={n},{s},{z}" for n, s, z in assets)
+                if delta is not None:
+                    out.append("delta={},{},{},{}".format(*delta))
                 placed = True
+        elif key == "delta":
+            continue
         else:
             out.append(raw)
+    # 첫 팩 — 주석만 있는 기술자(새 목소리)에는 줄을 끝에 붙인다
+    keys = {line.split("=", 1)[0].strip() for line in out if "=" in line and not line.lstrip().startswith("#")}
+    while out and out[-1].strip() == "":
+        out.pop()
+    if "pack" not in keys:
+        out.append(f"pack={pack}")
+    if "tag" not in keys:
+        out.append(f"tag={tag}")
+    if not placed:
+        out.extend(f"asset={n},{s},{z}" for n, s, z in assets)
+        if delta is not None:
+            out.append("delta={},{},{},{}".format(*delta))
     result = "\n".join(out)
     if not result.endswith("\n"):
         result += "\n"
@@ -317,8 +417,9 @@ def write_atomic(path: str, text: str) -> None:
 
 # ── 검증 ─────────────────────────────────────────────────────────────────
 
-def verify_dir(folder: str, desc: dict, expect=None) -> list:
-    """오류 목록을 던지고, 경고 목록을 돌려준다."""
+def verify_dir(folder: str, desc: dict, expect=None, with_delta: bool = True) -> list:
+    """오류 목록을 던지고, 경고 목록을 돌려준다. 변경분 zip(delta)이 기술자에 있으면 그것도 —
+    크기·sha256·루트 *.wav, 그리고 항목이 이 팩 zip 항목의 부분집합인지 (with_delta=False면 건너뜀)."""
     seen = set()
     for name, sha, size in desc["assets"]:
         p = os.path.join(folder, name)
@@ -333,6 +434,22 @@ def verify_dir(folder: str, desc: dict, expect=None) -> list:
         if dup or len(set(entries)) != len(entries):
             raise PackError(f"{name}: 중복 이름 {sorted(dup)[:5]}")
         seen.update(entries)
+    delta = desc.get("delta") if with_delta else None
+    if delta is not None:
+        base, name, sha, size = delta
+        p = os.path.join(folder, name)
+        if not os.path.isfile(p):
+            raise PackError(f"변경분 zip이 없음: {name}")
+        if os.path.getsize(p) != size:
+            raise PackError(f"크기가 기술자와 다름: {name} ({os.path.getsize(p)} ≠ {size})")
+        if sha256_file(p) != sha:
+            raise PackError(f"sha256이 기술자와 다름: {name}")
+        entries = _check_zip_entries(p, name)
+        if len(set(entries)) != len(entries):
+            raise PackError(f"{name}: 중복 이름")
+        stray = sorted(set(entries) - seen)
+        if stray:
+            raise PackError(f"{name}: 팩 zip에 없는 항목 {len(stray)}개 ({', '.join(stray[:3])})")
     warnings = []
     if expect is not None:
         missing = sorted(set(expect) - seen)
@@ -343,7 +460,8 @@ def verify_dir(folder: str, desc: dict, expect=None) -> list:
         extra = len(seen - set(expect))
         if extra:
             warnings.append(f"팩에만 있는 파일 {extra}개 (지금 코드는 쓰지 않음)")
-    print(f"팩 {desc['pack']} ({desc['tag']}): zip {len(desc['assets'])}개, wav {len(seen)}개 확인",
+    print(f"팩 {desc['pack']} ({desc['tag']}): zip {len(desc['assets'])}개, wav {len(seen)}개 확인"
+          + (f" + 변경분 {delta[1]} (이전 팩 {delta[0]})" if delta is not None else ""),
           file=sys.stderr)
     return warnings
 
@@ -495,6 +613,95 @@ def selftest() -> int:
         raises(lambda: verify_dir(dup_dir, {"pack": "d", "tag": "audio-d", "assets": dup_assets}),
                "verify 거부: zip 사이 중복")
 
+        # ── 변경분 zip — 이전 팩 p0(cc 없음) → 새 팩 p1(위에서 만든 out) ──
+        prev_out = os.path.join(tmp, "prev")
+        prev_exp = {n: z for n, z in expected.items() if n != "cc_seg1.wav"}
+        prev_assets = build_pack(cache, "p0", prev_out, prev_exp, 720, first)
+        prev_names = zip_entries(prev_out, prev_assets)
+        check(prev_names == set(prev_exp), "이전 팩 zip 항목 = 이전 집합")
+        raises(lambda: zip_entries(prev_out, [(prev_assets[0][0], "0" * 64, prev_assets[0][2])]),
+               "이전 팩 zip sha가 기술자와 다름")
+        delta = build_delta(cache, "p1", "p0", prev_names, expected, out, 720)
+        check(delta is not None and delta[0] == "p0" and delta[1] == delta_zip_name("p1", "p0")
+              == "teamradio56_p1_from_p0.zip", "변경분 zip 이름·이전 팩")
+        with zipfile.ZipFile(os.path.join(out, delta[1])) as zf:
+            check(zf.namelist() == ["cc_seg1.wav"], "변경분 = 새 팩에만 있는 클립")
+        check(build_delta(cache, "p1", "p1", prev_names, expected, out, 720) is None, "같은 팩 → 변경분 없음")
+        check(build_delta(cache, "p9", "p0", prev_names, expected, out, 100) is None,
+              "변경분이 한도보다 크면 없음 (전체만)")
+        empty = build_delta(cache, "p8", "p1", set(expected), expected, out, 720)
+        with zipfile.ZipFile(os.path.join(out, empty[1])) as zf:
+            check(empty is not None and zf.namelist() == [], "새 클립이 없으면 빈 변경분 (표식만)")
+        os.remove(os.path.join(out, empty[1]))
+
+        with_delta = rewrite_descriptor(new_text, "p1", "audio-p1", assets, delta)
+        dd = parse_descriptor(with_delta)
+        check(dd["delta"] == delta and dd["assets"] == assets, "기술자: delta 줄 해석")
+        lines = with_delta.splitlines()
+        check(lines.index("delta={},{},{},{}".format(*delta)) == lines.index(
+            "asset={},{},{}".format(*assets[-1])) + 1, "기술자: delta 줄은 asset 묶음 바로 뒤")
+        check(parse_descriptor(rewrite_descriptor(with_delta, "p2", "audio-p2", assets))["delta"] is None,
+              "기술자: 다시 쓰면 옛 delta 줄은 지운다")
+        check(rewrite_descriptor(with_delta, "p1", "audio-p1", assets, delta) == with_delta,
+              "기술자: 같은 값이면 그대로")
+        check(verify_dir(out, dd, set(expected)) == [], "verify: 변경분 포함 통과")
+        ok_sha = "a" * 64
+        base_desc = "pack=p1\ntag=audio-p1\nasset=a.zip," + ok_sha + ",5\n"
+        raises(lambda: parse_descriptor(base_desc + "delta=p0,d.zip," + ok_sha + ",1\n"
+                                        + "delta=p0,e.zip," + ok_sha + ",1\n"), "delta 두 줄")
+        raises(lambda: parse_descriptor(base_desc + "delta=p0,a.zip," + ok_sha + ",1\n"), "delta 이름 = asset")
+        raises(lambda: parse_descriptor(base_desc + "delta=p1,d.zip," + ok_sha + ",1\n"), "delta 이전 팩 = 이 팩")
+        raises(lambda: parse_descriptor(base_desc + "delta=p0,d.zip,abc,1\n"), "delta 짧은 sha")
+        raises(lambda: parse_descriptor(base_desc + "delta=d.zip," + ok_sha + ",1\n"), "delta 칸 수")
+        raises(lambda: parse_descriptor(base_desc + "delta=p0,d.wav," + ok_sha + ",1\n"), "delta zip 아님")
+        check(parse_descriptor(base_desc)["delta"] is None, "delta 줄 없음 = 없음")
+        # 새 목소리 — 주석만 있는 기술자: allow_empty로만 읽히고, 첫 빌드가 줄을 붙인다
+        empty_desc = "# 한국어 남성 음성 팩 기술자\n# 첫 팩은 audio-pack이 채운다\n"
+        raises(lambda: parse_descriptor(empty_desc), "빈 기술자 (allow_empty 없이)")
+        check(parse_descriptor(empty_desc, allow_empty=True)["pack"] == "", "빈 기술자 → pack 빈 값")
+        raises(lambda: parse_descriptor("pack=p1\n", allow_empty=True), "pack만 있는 기술자는 allow_empty여도 거부")
+        first = rewrite_descriptor(empty_desc, "p1", "audio-p1", assets)
+        check(first.startswith(empty_desc) and parse_descriptor(first)["pack"] == "p1"
+              and len(parse_descriptor(first)["assets"]) == len(assets), "빈 기술자 첫 빌드 → 주석 뒤에 줄을 붙인다")
+
+        # 변경분 zip이 틀린 경우 — 없음, sha 다름, 팩에 없는 항목
+        def delta_variant(label, members=None, fix=None):
+            vdir = os.path.join(tmp, "dv_" + label)
+            import shutil
+            shutil.copytree(out, vdir)
+            dpath = os.path.join(vdir, delta[1])
+            if members is not None:
+                with zipfile.ZipFile(dpath, "w") as zf:
+                    for n in members:
+                        zf.writestr(n, b"RIFF" + n.encode())
+            vd = dict(dd)
+            vd["delta"] = (delta[0], delta[1], sha256_file(dpath), os.path.getsize(dpath))
+            if fix:
+                fix(vdir, vd)
+            return vdir, vd
+        vdir, vd = delta_variant("missing", fix=lambda d, x: os.remove(os.path.join(d, delta[1])))
+        raises(lambda: verify_dir(vdir, vd), "verify 거부: 변경분 zip 없음")
+        check(verify_dir(vdir, vd, with_delta=False) == [], "verify: with_delta=False면 변경분 건너뜀")
+        vdir, vd = delta_variant("stray", members=["cc_seg1.wav", "zz_seg1.wav"])
+        raises(lambda: verify_dir(vdir, vd), "verify 거부: 변경분에 팩에 없는 항목")
+        vdir, vd = delta_variant("sha", fix=lambda d, x: x.__setitem__(
+            "delta", (x["delta"][0], x["delta"][1], "0" * 64, x["delta"][3])))
+        raises(lambda: verify_dir(vdir, vd), "verify 거부: 변경분 sha 불일치")
+
+        # descriptor --print 의 DELTA 줄
+        import io, contextlib
+        dfile = os.path.join(tmp, "with_delta.txt")
+        write_atomic(dfile, with_delta)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            main(["descriptor", "--print", dfile])
+        check("DELTA=p0:{}:{}:{}".format(delta[1], delta[2], delta[3]) in buf.getvalue().splitlines(),
+              "descriptor --print: DELTA 줄")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            main(["descriptor", "--print", dpath])
+        check("DELTA=" in buf.getvalue().splitlines(), "descriptor --print: 변경분 없으면 빈 DELTA")
+
     if fails:
         print(f"❌ 음성 팩 도구 셀프테스트 실패 {len(fails)}건 (통과 {passed}건)")
         for f in fails:
@@ -520,20 +727,28 @@ def main(argv=None) -> int:
     b.add_argument("--out", required=True)
     b.add_argument("--max-bytes", type=int, default=MAX_BYTES)
     b.add_argument("--tiers", default="1,2,3")
+    b.add_argument("--voice", default="en-george", help="무전 목소리 ID (voices.py)")
     b.add_argument("--descriptor", default=None)
     b.add_argument("--tag", default=None)
+    b.add_argument("--prev-dir", default=None,
+                   help="이전 팩(--descriptor가 지금 가리키는 팩)의 zip 폴더 — 변경분 zip을 만든다")
 
     v = sub.add_parser("verify")
     v.add_argument("--dir", required=True)
     v.add_argument("--descriptor", required=True)
     v.add_argument("--expect-names", default=None)
+    v.add_argument("--no-delta", action="store_true",
+                   help="변경분 zip은 보지 않는다 (이전 팩을 받아 변경분을 만들 때 — 그 팩의 변경분은 안 받는다)")
 
     e = sub.add_parser("expected")
     e.add_argument("--tiers", default="1,2,3")
+    e.add_argument("--voice", default="en-george", help="무전 목소리 ID (voices.py)")
     e.add_argument("--out", required=True)
 
     d = sub.add_parser("descriptor")
     d.add_argument("--print", dest="path", required=True, metavar="FILE")
+    d.add_argument("--allow-empty", action="store_true",
+                   help="아직 팩을 낸 적 없는 목소리의 기술자(주석만)면 PACK= 빈 값")
 
     nx = sub.add_parser("next-id")
     nx.add_argument("pack")
@@ -546,10 +761,13 @@ def main(argv=None) -> int:
         if args.cmd == "selftest":
             return selftest()
         if args.cmd == "descriptor":
-            desc = parse_descriptor(_read_text(args.path))
+            desc = parse_descriptor(_read_text(args.path), allow_empty=args.allow_empty)
             print(f"PACK={desc['pack']}")
             print(f"TAG={desc['tag']}")
             print("ASSETS=" + " ".join(f"{n}:{s}:{z}" for n, s, z in desc["assets"]))
+            dl = desc["delta"]
+            # 변경분 zip — 이전팩:이름:sha256:크기 (없으면 빈 값)
+            print("DELTA=" + (f"{dl[0]}:{dl[1]}:{dl[2]}:{dl[3]}" if dl else ""))
             return 0
         if args.cmd == "next-id":
             expect = _read_names(args.expect_names) if args.expect_names else None
@@ -558,12 +776,12 @@ def main(argv=None) -> int:
         if args.cmd == "verify":
             desc = parse_descriptor(_read_text(args.descriptor))
             expect = _read_names(args.expect_names) if args.expect_names else None
-            for w in verify_dir(args.dir, desc, expect):
+            for w in verify_dir(args.dir, desc, expect, with_delta=not args.no_delta):
                 print("⚠️  " + w)
             print("✅ 음성 팩 zip 확인 통과")
             return 0
         if args.cmd == "expected":
-            names = expected_names(_tiers(args.tiers))
+            names = expected_names(_tiers(args.tiers), args.voice)
             with open(args.out, "w", encoding="utf-8", newline="\n") as f:
                 f.write("\n".join(sorted(names)) + "\n")
             print(f"팩 파일 이름 {len(names)}개 → {args.out} (집합 sha256 {name_set_sha(names)})",
@@ -574,16 +792,29 @@ def main(argv=None) -> int:
             raise PackError("--descriptor와 --tag는 함께 준다")
         if args.tag is not None and not is_safe_name(args.tag):
             raise PackError(f"태그 형식이 잘못됨: {args.tag!r}")
+        if args.prev_dir is not None and args.descriptor is None:
+            raise PackError("--prev-dir는 --descriptor(이전 팩 기술자)와 함께 준다")
         old = _read_text(args.descriptor) if args.descriptor else None
-        if old is not None:
-            parse_descriptor(old)  # 렌더 결과를 쓰기 전에 기술자부터 거부
-        names = expected_names(_tiers(args.tiers))
+        # 렌더 결과를 쓰기 전에 거부 — 첫 팩(새 목소리)이면 줄이 없는 기술자
+        old_desc = parse_descriptor(old, allow_empty=True) if old is not None else None
+        if args.prev_dir is not None and not old_desc["pack"]:
+            raise PackError("--prev-dir: 기술자에 이전 팩이 없습니다 (첫 팩은 변경분 없이)")
+        # 이전 팩 zip을 먼저 확인한다 — 이름 집합만 쓰지만, 기술자와 다른 zip이면 변경분이 틀린다
+        prev_names = zip_entries(args.prev_dir, old_desc["assets"]) if args.prev_dir else None
+        names = expected_names(_tiers(args.tiers), args.voice)
         assets = build_pack(args.cache, args.pack, args.out, names, args.max_bytes, asset_names())
         for n, s, z in assets:
             print(f"asset={n},{s},{z}")
+        delta = None
+        if prev_names is not None:
+            delta = build_delta(args.cache, args.pack, old_desc["pack"], prev_names, names, args.out,
+                                args.max_bytes)
+            if delta is not None:
+                print("delta={},{},{},{}".format(*delta))
         if old is not None:
-            write_atomic(args.descriptor, rewrite_descriptor(old, args.pack, args.tag, assets))
-            print(f"기술자 갱신: {args.descriptor} (pack={args.pack}, tag={args.tag})", file=sys.stderr)
+            write_atomic(args.descriptor, rewrite_descriptor(old, args.pack, args.tag, assets, delta))
+            print(f"기술자 갱신: {args.descriptor} (pack={args.pack}, tag={args.tag}"
+                  + (f", 변경분 {old_desc['pack']} → {args.pack}" if delta else "") + ")", file=sys.stderr)
         return 0
     except PackError as ex:
         print(f"❌ {ex}", file=sys.stderr)

@@ -19,7 +19,8 @@ namespace TeamRadio56.Core.Update
 
     /// <summary>
     /// HttpWebRequest 기반 — net48에서 추가 의존 없이 동기·진행률·리다이렉트가 된다.
-    /// GitHub 릴리스 자산은 objects.githubusercontent.com 으로 리다이렉트된다.
+    /// 사이트 주소(simracing-utils.pages.dev/nightshift/releases)는 GitHub 릴리스로, GitHub 릴리스 자산은
+    /// 다시 objects.githubusercontent.com 으로 리다이렉트된다 (최신 매니페스트는 4번).
     /// </summary>
     public sealed class HttpDownloader : IDownloader
     {

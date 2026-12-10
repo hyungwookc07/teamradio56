@@ -10,6 +10,7 @@
 | 문서 | 내용 |
 |---|---|
 | [simhub/README.md](../simhub/README.md) | SimHub 플러그인(C#): 빌드, 컴파일 검증, 소스 업데이트(`update.bat`), **릴리스 만들기(메인테이너)**, 설정 화면, 포팅 현황·리플레이 회귀, 음성 팩 배포 파일 규약, 오버레이 프로퍼티, 생성물 재생성 |
+| [NIGHTSHIFT.md](NIGHTSHIFT.md) | Nightshift 통합 플러그인으로 키우는 구조와 순서 (무전 + 대시보드 데이터 + 대시 설치·업데이트) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 파이썬 앱의 계층 구조 |
 | [DATA_SOURCES.md](DATA_SOURCES.md) | 공유 메모리 / REST 데이터 소스 |
 | 이 문서 | 파이썬 앱 설치·실행·리플레이·패키징, 음성 팩 렌더, 저장소 구조, 릴리스 요약, 버전별 변경 메모, 마일스톤, 공유 메모리 특성 |
@@ -17,14 +18,29 @@
 ## 플러그인과 파이썬 앱
 
 - **사용자에게 배포하는 것은 SimHub 플러그인**(`simhub/`, C#)이다. 항상 C# 내장 엔진 하나로 돌고,
-  영어 무전을 Kokoro 음성 팩 한 목소리로 낸다. 파이썬이 필요 없다.
+  무전을 고른 목소리의 음성 팩 하나로 낸다 — 영어 Kokoro(George) 또는 한국어 Supertonic 3 남성·여성
+  (`voices.py`). 파이썬이 필요 없다.
 - **저장소 루트의 파이썬 앱**은 레퍼런스 구현(리플레이 회귀의 기준)이자 음성 팩을 렌더하는 도구다.
   사용자에게는 필요 없다.
 
 SimHub 플러그인은 0.18부터 일부러 가볍게 간다 ("lite"): 파이썬 엔진 모드, 온라인(edge)·
-Windows 목소리, 목소리 섞임, LLM 설정, 한국어 무전이 없다. 그런 실험 기능 — Anthropic
-API(본인 키)로 만드는 LLM 멘트, 한국어 무전, edge·ElevenLabs 목소리, 랩 후 섹터 피드백 — 은
-개발·음성 팩 렌더용으로 유지하는 파이썬 앱에만 있다. 예전 플러그인 설정의 해당 항목은 무시된다.
+Windows 목소리, 목소리 섞임, LLM 설정이 없다. 그런 실험 기능 — Anthropic API(본인 키)로 만드는
+LLM 멘트, edge·ElevenLabs 목소리, 랩 후 섹터 피드백 — 은 개발·음성 팩 렌더용으로 유지하는 파이썬
+앱에만 있다. 예전 플러그인 설정의 해당 항목은 무시된다. 한국어 무전은 0.18에 뺐다가 미리 렌더한
+Supertonic 3 음성 팩(남성 M1 · 여성 F4)으로 돌아왔다 — 파이썬 앱의 한국어는 여전히 edge로 말한다.
+
+**한국어 음성 팩 렌더** (Supertonic 3, AI 합성 음성 — 모델 라이선스 OpenRAIL-M):
+
+```bash
+pip install -r tools/requirements-pack-ko.txt
+python tools/pregen_audio.py --voice ko-m1            # 통문장 (모델은 models/supertonic-3에 받는다)
+python tools/pregen_audio.py --voice ko-m1 --segments  # 문장 세그먼트 + 조립 자산
+python tools/pack_audio.py build --voice ko-m1 --cache audio_cache --pack supertonic3-ko-m1-v001 --out dist/audio/supertonic3-ko-m1-v001
+python speech_ko.py --pack                             # 합성 입력 읽기 변환 셀프테스트 + 팩 문장 전체
+```
+
+배포 팩은 Actions → audio-pack (voice=ko-m1|ko-f4)이 만든다 — [simhub/README.md](../simhub/README.md)
+"목소리별 음성 팩".
 
 플러그인과 파이썬 앱을 **동시에 돌리지 않는다** — 둘 다 무전을 낸다. 파이썬 앱과 런처는 플러그인이
 쥔 뮤텍스(`Local\teamradio56-plugin`)를 보면 스스로 물러난다.
@@ -214,7 +230,7 @@ simhub/            # SimHub 플러그인 + C# 엔진 (simhub/README.md)
 `voice_lines/audio_pack.txt`, `release.bat` / `release.ps1`, `update.bat`(소스 빌드 + DLL 복사).
 
 요약: 릴리스(플러그인 zip + `teamradio56-release.txt` 매니페스트)는 한 단계다 —
-`TeamRadio56Plugin.Version`과 같은 `vX.Y.Z` 태그를 main 커밋에 push하거나 GitHub 화면에서
+`Nightshift.Version`(`Nightshift.cs`)과 같은 `vX.Y.Z` 태그를 main 커밋에 push하거나 GitHub 화면에서
 그 릴리스를 만들면, GitHub Actions가 실제 SimHub 어셈블리로 플러그인을 빌드하고, 멘트 집합이
 바뀌었으면 음성 팩(별도 `audio-<pack>` 프리릴리스)을 먼저 렌더·게시해(약 2시간 더) 기술자를
 main에 커밋한 뒤 릴리스를 채운다. 태그를 push할 수 없으면 main 커밋을 `release/vX.Y.Z`
@@ -224,6 +240,16 @@ main에 커밋한 뒤 릴리스를 채운다. 태그를 push할 수 없으면 ma
 빌드하므로, 코드를 고쳐야 하면 main에 고친 뒤 태그를 지우고 main 최신 커밋에 다시 push한다
 (GitHub 화면에서 만든 릴리스면 그 릴리스와 태그를 지우고 다시 만든다). 이미 게시한 음성 팩은
 다시 렌더하지 않는다. `v0.17.0`은 손으로 만든 빈 릴리스이고 0.17.1이 첫 실제 릴리스다.
+
+사용자에게 가는 주소는 simrut 사이트다 — 받기 `simracing-utils.pages.dev/nightshift/download`, 플러그인
+업데이터의 확인 주소 `…/nightshift/releases`(`UpdateService.DefaultReleasesUrl`). 사이트 워커(simrut
+`site/public/_worker.js`)가 이 저장소의 GitHub 릴리스로 302를 돌려줄 뿐이고, 파일·백신 검사·빌드 출처
+증명은 그대로 GitHub 릴리스에 있다. 그래서 사이트 주소를 쓰는 버전을 처음 게시하기 전에 simrut 의 워커가
+main 에 들어가 배포돼 있어야 한다 (preflight가 사이트에서 latest 매니페스트가 나오는지 본다).
+
+PC에서 미리 받아 볼 **테스트 빌드**는 Actions → release → Run workflow에서 `test_build`를 켜거나 (아무
+브랜치) `release-test/**` 브랜치를 push한다. 같은 관문을 지난 파일이 프리릴리스 `nightshift-test`를
+덮어쓰고(latest 아님, 자동 업데이트에 안 나옴), `…/nightshift/test`(사이트 메뉴의 테스트 탭)가 그 zip을 낸다. 자세한 것은 simhub/README.md의 같은 절.
 
 소스로 빌드해 쓰는 경우는 `update.bat` 더블클릭 (pull + 빌드 + DLL 복사).
 

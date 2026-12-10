@@ -24,6 +24,12 @@
 #
 # env GITHUB_SHA BRANCH(기본 main): 새 팩이 필요한데 이 커밋 뒤 BRANCH의 기술자가 바뀌었으면
 # 실패 — publish-audio.sh가 어차피 기술자 커밋을 거부할 것을 렌더(약 2시간) 전에 알린다.
+#
+# env VOICE (기본 en-george): 그 목소리의 멘트 집합으로 본다 (voices.py — ko-m1 · ko-f4 = 한국어).
+# env NO_RENDER=true: 확인만 — 팩이 낡았으면 새로 렌더하지 않고 경고만 (need_pack=false). 기술자에 아직
+# 줄이 없으면(그 목소리 팩을 낸 적 없음) 알림만. release 워크플로가 한국어 팩에 쓴다 — 한국어 팩은
+# audio-pack 단독 실행(voice=ko-m1|ko-f4)으로만 만들고, 플러그인 릴리스는 지금 팩을 가리키기만 한다.
+# 망가진 상태(릴리스 없음·자산 다름)는 그대로 실패(게시 실행)한다 — 매니페스트가 그 팩을 가리키니까.
 set -euo pipefail
 
 REPO=${1:?repo}
@@ -32,6 +38,8 @@ DL=${3:?download dir}
 export REPO
 PUBLISH=${PUBLISH:-false}
 BRANCH=${BRANCH:-main}
+VOICE=${VOICE:-en-george}
+NO_RENDER=${NO_RENDER:-false}
 OUTPUT=${GITHUB_OUTPUT:-/dev/stdout}
 SUMMARY=${GITHUB_STEP_SUMMARY:-/dev/null}
 # shellcheck source=release-lib.sh
@@ -70,8 +78,8 @@ problem() {
 HAVE_EXPECTED=false
 expected_names() {
     [ "$HAVE_EXPECTED" = false ] || return 0
-    python3 tools/pack_audio.py expected --tiers 1,2,3 \
-        --out "$EXPECTED" || err "지금 코드의 멘트 파일 집합을 만들지 못했습니다 (pack_audio.py expected)"
+    python3 tools/pack_audio.py expected --tiers 1,2,3 --voice "$VOICE" \
+        --out "$EXPECTED" || err "지금 코드의 멘트 파일 집합을 만들지 못했습니다 (pack_audio.py expected --voice $VOICE)"
     HAVE_EXPECTED=true
 }
 
@@ -103,6 +111,12 @@ pick_new_pack() {
 
 # 낡은 팩 — 게시 실행은 새 ID로 렌더하게(need_pack), dry run은 경고만 (렌더하지 않는다)
 stale() {
+    if [ "$NO_RENDER" = true ]; then
+        echo "::warning::$VOICE 음성 팩: $* — 이 릴리스는 지금 팩을 그대로 가리킵니다 (빠진 멘트는 자막으로만). Actions → audio-pack (voice=$VOICE, 새 pack ID)으로 새 팩을 낸 뒤 다시 릴리스하세요"
+        echo "- ⚠ $VOICE 음성 팩: $* — 지금 팩 그대로 (audio-pack voice=$VOICE로 새 팩)" >> "$SUMMARY"
+        emit false "$PACK" "$PACK_FILES"
+        exit 0
+    fi
     if [ "$PUBLISH" != true ]; then
         echo "::warning::$* (dry run — 음성 팩을 렌더하지 않고 지금 기술자로 빌드합니다)"
         echo "- ⚠ 음성 팩: $*" >> "$SUMMARY"
@@ -113,8 +127,10 @@ stale() {
     if [ -n "${GITHUB_SHA:-}" ]; then
         files=$(gh api "repos/$REPO/compare/$GITHUB_SHA...$BRANCH" --jq '.files[]?.filename') \
             || err "$BRANCH 와 이 커밋 비교 실패 (gh api compare)"
-        if grep -qx 'voice_lines/audio_pack.txt' <<< "$files"; then
-            err "$* — 그런데 이 커밋 뒤 $BRANCH 의 voice_lines/audio_pack.txt가 바뀌었습니다 (새 팩이 이미 들어갔을 수 있다). 태그를 지우고 $BRANCH 최신 커밋에 다시 태그해 push하세요 (화면에서 만든 릴리스면 그 릴리스와 태그를 지우고 다시 만든다, 버전을 올려도 된다). 같은 실행을 이어갈 때는 Re-run failed jobs"
+        # 저장소 안 경로로 비교한다 (인자로 받은 기술자는 복사본일 수 있다)
+        repo_desc=$(python3 -I voices.py env "$VOICE" | sed -n 's/^DESC=//p')
+        if grep -qxF "$repo_desc" <<< "$files"; then
+            err "$* — 그런데 이 커밋 뒤 $BRANCH 의 $repo_desc 가 바뀌었습니다 (새 팩이 이미 들어갔을 수 있다). 태그를 지우고 $BRANCH 최신 커밋에 다시 태그해 push하세요 (화면에서 만든 릴리스면 그 릴리스와 태그를 지우고 다시 만든다, 버전을 올려도 된다). 같은 실행을 이어갈 때는 Re-run failed jobs"
         fi
     fi
     expected_names
@@ -125,11 +141,29 @@ stale() {
     exit 0
 }
 
-parsed=$(python3 -I tools/pack_audio.py descriptor --print "$DESC") || problem "audio_pack.txt를 읽지 못했습니다"
+EMPTY_OK=()
+[ "$NO_RENDER" != true ] || EMPTY_OK=(--allow-empty)
+parsed=$(python3 -I tools/pack_audio.py descriptor --print "$DESC" ${EMPTY_OK[@]+"${EMPTY_OK[@]}"}) \
+    || problem "$DESC 를 읽지 못했습니다"
 PACK=$(sed -n 's/^PACK=//p' <<< "$parsed")
+if [ -z "$PACK" ]; then
+    echo "::notice::$VOICE 음성 팩을 아직 낸 적이 없습니다 ($DESC 에 줄 없음) — 매니페스트에 이 목소리 줄이 없습니다. Actions → audio-pack (voice=$VOICE)"
+    echo "- ℹ $VOICE 음성 팩: 아직 없음 (audio-pack voice=$VOICE로 첫 팩)" >> "$SUMMARY"
+    emit false ""
+    exit 0
+fi
 TAG=$(sed -n 's/^TAG=//p' <<< "$parsed")
 read -r -a ASSETS <<< "$(sed -n 's/^ASSETS=//p' <<< "$parsed")"
+# 변경분 zip (이전팩:이름:sha256:크기) — 있으면 받아서 build 잡이 같이 검사한다 (매니페스트가 가리킨다)
+DELTA=$(sed -n 's/^DELTA=//p' <<< "$parsed")
+FILES=("${ASSETS[@]}")
+if [ -n "$DELTA" ]; then
+    FILES+=("${DELTA#*:}")
+fi
 
+if [ "$TAG" != "audio-$PACK" ] && [ "$NO_RENDER" = true ]; then
+    problem "$DESC 의 tag=$TAG 는 audio-$PACK 이어야 합니다 (release.ps1이 거부한다)"
+fi
 if [ "$TAG" != "audio-$PACK" ]; then
     stale "audio_pack.txt의 tag=$TAG 는 audio-<pack> 릴리스가 아닙니다 (CI 릴리스는 audio-<pack> 릴리스만 참조)"
 fi
@@ -150,7 +184,7 @@ if [ "$(jq -r .isPrerelease <<< "$json")" != true ]; then
     echo "::warning::$TAG 가 프리릴리스가 아닙니다 — latest가 될 수 있습니다 (gh release edit $TAG --prerelease --latest=false)"
 fi
 
-for a in "${ASSETS[@]}"; do
+for a in "${FILES[@]}"; do
     IFS=: read -r name sha size <<< "$a"
     row=$(jq -c --arg n "$name" '.assets[] | select(.name == $n)' <<< "$json")
     [ -n "$row" ] || problem "$TAG 릴리스에 $name 이(가) 없습니다"
@@ -169,7 +203,7 @@ done
 python3 -I tools/pack_audio.py verify --dir "$ZIPS" --descriptor "$DESC" \
     || problem "음성 팩 zip이 기술자와 다릅니다"
 n=$(find "$ZIPS" -mindepth 1 -maxdepth 1 | wc -l)
-[ "$n" = "${#ASSETS[@]}" ] || problem "$ZIPS 에 기술자 zip ${#ASSETS[@]}개가 아닌 ${n}개가 있습니다"
+[ "$n" = "${#FILES[@]}" ] || problem "$ZIPS 에 기술자 zip ${#FILES[@]}개가 아닌 ${n}개가 있습니다"
 PACK_FILES=true
 expected_names
 if ! python3 -I tools/pack_audio.py verify --dir "$ZIPS" --descriptor "$DESC" --expect-names "$EXPECTED"; then
@@ -177,5 +211,5 @@ if ! python3 -I tools/pack_audio.py verify --dir "$ZIPS" --descriptor "$DESC" --
 fi
 
 emit false "$PACK" true
-echo "- ✅ 음성 팩 $PACK ($TAG): zip ${#ASSETS[@]}개 크기·sha256·멘트 집합 확인 (build 잡이 Defender로 검사)" >> "$SUMMARY"
+echo "- ✅ $VOICE 음성 팩 $PACK ($TAG): zip ${#ASSETS[@]}개$([ -n "$DELTA" ] && echo " + 변경분(이전 팩 ${DELTA%%:*})") 크기·sha256·멘트 집합 확인 (build 잡이 Defender로 검사)" >> "$SUMMARY"
 echo "✅ 음성 팩 릴리스 $TAG 확인"

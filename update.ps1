@@ -37,8 +37,17 @@ if ($simhubProc) {
 }
 
 Write-Host "▶ DLL 복사 → $SimHubPath" -ForegroundColor Cyan
-Copy-Item "simhub\src\TeamRadio56.SimHub\bin\Release\net48\TeamRadio56.*.dll" `
+Copy-Item "simhub\src\TeamRadio56.SimHub\bin\Release\net48\Nightshift.*.dll" `
           $SimHubPath -Force
+
+# 0.20.x까지의 파일 이름 — 남아 있으면 SimHub이 같은 플러그인을 두 번 띄운다
+foreach ($old in @("TeamRadio56.Core.dll", "TeamRadio56.SimHub.dll")) {
+    $p = Join-Path $SimHubPath $old
+    if (Test-Path $p) {
+        Remove-Item $p -Force
+        Write-Host "  예전 이름 DLL 삭제: $old" -ForegroundColor Yellow
+    }
+}
 
 Write-Host ""
 Write-Host "✅ 업데이트 완료 — SimHub을 시작하면 새 버전이 적용됩니다." -ForegroundColor Green

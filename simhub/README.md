@@ -1,9 +1,15 @@
-# teamradio56 — SimHub 플러그인 (C# 포팅)
+# teamradio56 — SimHub 플러그인 Nightshift (C# 포팅)
 
-파이썬 단독 앱의 판단 로직을 C#으로 옮긴 SimHub 플러그인.
-**플러그인은 항상 C# 내장 엔진 하나로 돈다 — SimHub만 켜면 판단/콜과 영어 무전이 kokoro 음성 팩
-한 목소리로 나온다 (파이썬 불필요).** 0.18부터 경량판: 파이썬 엔진 모드, edge 온라인 목소리,
-Windows 음성, 목소리 섞임 허용, LLM 설정, 한국어 무전을 플러그인에서 뺐다 (설정 화면은 한국어/영어 그대로).
+파이썬 단독 앱의 판단 로직을 C#으로 옮긴 SimHub 플러그인. SimHub에는 **Nightshift**(Nightshift 대시보드
+시리즈의 통합 플러그인, 클래스 `Nightshift`)로 보이고, 무전은 그 안의 팀라디오 모듈이다. DLL·설정 파일·로그·
+뮤텍스 이름은 업데이트 호환 때문에 `teamradio56`/`TeamRadio56.*` 그대로다 — 구조와 다음 단계는
+[docs/NIGHTSHIFT.md](../docs/NIGHTSHIFT.md).
+**플러그인은 항상 C# 내장 엔진 하나로 돈다 — SimHub만 켜면 판단/콜과 무전이 고른 목소리의 음성 팩
+하나로 나온다 (파이썬 불필요).** 목소리(설정 `RadioVoice`, voices.py · RadioVoices)는 영어 `en-george`
+(kokoro bm_george, 기본), 한국어 `ko-m1` 남성 · `ko-f4` 여성 (Supertonic 3, AI 합성 음성 — OpenRAIL-M)
+셋이고, 무전 언어도 목소리가 정한다. 0.18부터 경량판: 파이썬 엔진 모드, edge 온라인 목소리, Windows 음성,
+목소리 섞임 허용, LLM 설정을 플러그인에서 뺐다 (0.18~0.20엔 한국어 무전도 없었다 — 지금은 미리 렌더한
+한국어 음성 팩으로 돌아왔다).
 음성 팩이 없으면 무전은 소리 없이 자막·최근 무전에만 나가고, 설정 화면이 [음성 팩 업데이트]를 누르라고 알린다.
 저장소 루트의 파이썬 앱은 레퍼런스 구현(리플레이 회귀의 기준)이자 음성 팩 렌더 도구로 남는다.
 
@@ -36,7 +42,7 @@ pathLateral, 횡속도, 블루 플래그, 섹터 플래그, FCY 피트 오픈 �
 같다. 레이아웃 출처·읽기 규약(찢김 감시 재읽기)·가드·빈 필드·확인 안 된 것은
 [docs/DATA_SOURCES.md](../docs/DATA_SOURCES.md#lmu-내장-공유-메모리-lmu_data), 기계가 읽는 명세는
 [docs/lmu_native_layout.json](../docs/lmu_native_layout.json).
-원천이 바뀔 때마다 로그에 `텔레메트리 소스: …` 한 줄, 설정 화면 상태 램프 아래에
+원천이 바뀔 때마다 로그에 `텔레메트리 소스: …` 한 줄, 설정 화면 상태 탭의 게임 칸에
 "데이터: iRacing SDK 공유 메모리 / LMU 내장 공유 메모리 / rF2 공유 메모리 플러그인 (DLL)"이 나온다.
 
 ### iRacing
@@ -136,9 +142,11 @@ dotnet build -c Release -p:SimHubPath="D:\SimHub"
 ## 업데이트 (설정 화면에서 — 사용자)
 
 0.16부터 플러그인이 **GitHub 릴리스에서 직접 업데이트**한다. 저장소·빌드 도구가
-필요 없다.
+필요 없다. Nightshift 부터는 확인 주소가 simrut 사이트(`simracing-utils.pages.dev/nightshift/releases`)다 —
+사이트 워커가 같은 경로의 GitHub 릴리스로 넘겨주므로 받는 파일은 그대로 GitHub 릴리스의 것이다
+(`docs/NIGHTSHIFT.md` 의 "배포").
 
-1. SimHub → teamradio56 설정 화면 맨 아래 **업데이트** 섹션
+1. SimHub → Nightshift 설정 화면의 **업데이트** 탭
 2. **[업데이트 확인]** → 현재 버전 / 최신 버전, 설치된 음성 팩 / 최신 음성 팩이 보인다
    ("시작 시 확인"이 켜져 있으면 하루 한 번 SimHub 시작 15초 뒤 **확인만** 자동으로 한다.
    새 버전이 있으면 화면 위에 안내가 뜬다)
@@ -157,10 +165,12 @@ dotnet build -c Release -p:SimHubPath="D:\SimHub"
 **안에서 일어나는 일**
 
 - 릴리스마다 붙는 `teamradio56-release.txt`(버전, zip 이름, sha256)를
-  `https://github.com/hyungwookc07/teamradio56/releases/latest/download/` 에서 받는다.
-  GitHub API·로그인을 쓰지 않으므로 호출 제한도 없다.
+  `https://simracing-utils.pages.dev/nightshift/releases/latest/download/` 에서 받는다 (사이트가
+  `https://github.com/hyungwookc07/teamradio56/releases/latest/download/` 로 넘긴다. 0.20.x 까지는 GitHub
+  주소를 바로 썼다). GitHub API·로그인을 쓰지 않으므로 호출 제한도 없다. zip·음성 팩도 같은 식으로
+  `…/nightshift/releases/download/<태그>/<파일>` → GitHub 릴리스.
 - 플러그인: zip 받기 → **sha256 검증** → 두 DLL이 다 있는지 확인 → 작업 폴더에 풀기 →
-  실행 중인 `TeamRadio56.*.dll`을 `.old`로 **이름만 바꾸고**(로드된 DLL은 덮어쓸 수는
+  실행 중인 `Nightshift.*.dll`을 `.old`로 **이름만 바꾸고**(로드된 DLL은 덮어쓸 수는
   없어도 이름은 바꿀 수 있다) 새 DLL을 넣는다. 중간에 하나라도 실패하면 바꾼 이름을
   전부 되돌리므로 **반쯤 설치된 상태는 남지 않는다.** `.old`는 다음 SimHub 시작 때 지워진다.
 - 음성 팩: zip을 **전부 받고 sha256을 확인한 뒤에야** 오디오 캐시에 푼다. 오디오 캐시
@@ -174,6 +184,12 @@ dotnet build -c Release -p:SimHubPath="D:\SimHub"
 **처음 한 번은 손으로**: 0.15 이하에는 업데이터가 없다. 릴리스 페이지에서
 `teamradio56-plugin-x.y.z.zip`을 받아 두 DLL을 SimHub 폴더에 복사하거나(SimHub 종료 후),
 소스가 있으면 아래 `update.bat`을 쓴다. 그 다음부터는 설정 화면에서 된다.
+
+**0.20.x 이하 → Nightshift도 한 번은 손으로**: DLL 이름이 `TeamRadio56.*.dll` 에서 `Nightshift.*.dll` 로
+바뀌었다. 예전 업데이터는 zip 에서 옛 두 이름만 꺼내므로 "릴리스 파일 내용이 올바르지 않습니다"(BadPackage)로
+멈추고 기존 플러그인은 건드리지 않는다. 손으로 넣을 때 옛 DLL 을 안 지우면 두 플러그인이 같이 뜨는데,
+Nightshift 가 시작할 때 `TeamRadio56.Core.dll`·`TeamRadio56.SimHub.dll` 을 `.old` 로 비키고(`RetireLegacyDlls`,
+지금 도는 파일이 옛 이름이면 안 건드림) 재시작하라는 배너를 띄운다. `.old` 는 다음 시작 때 지운다.
 
 | 메시지 | 원인/조치 |
 |---|---|
@@ -193,8 +209,8 @@ dotnet build -c Release -p:SimHubPath="D:\SimHub"
 2. SimHub 폴더의 `teamradio56_backup.txt`를 연다. 업데이터가 DLL마다 실제로 백업한
    파일 이름을 `백업 파일 -> 원래 이름` 줄로 적어 둔다. 예:
    ```
-   TeamRadio56.Core.dll.old1 -> TeamRadio56.Core.dll
-   TeamRadio56.SimHub.dll.old -> TeamRadio56.SimHub.dll
+   Nightshift.Core.dll.old1 -> Nightshift.Core.dll
+   Nightshift.SimHub.dll.old -> Nightshift.SimHub.dll
    ```
 3. 각 줄마다 오른쪽 파일(새 DLL)을 지우고 왼쪽 파일을 오른쪽 이름으로 바꾼다
 4. SimHub 시작, `teamradio56.log`를 알려주세요
@@ -251,7 +267,7 @@ SimHub이 켜져 있으면 DLL이 잠기므로 스크립트가 종료를 기다�
 `kokoro-v017` 팩 zip도 지금 서명으로 다시 검사한다. 다음 버전 `0.20.1-lite`(설정 화면 설명을 ⓘ 툴팁으로,
 [엔진 재시작] 옆 반영 안내)도 멘트 집합이 그대로라 `kokoro-v017`을 그대로 쓴다 — 음성 팩을 다시 받을 필요 없음.
 
-**한 단계로**: `TeamRadio56Plugin.Version` 숫자부와 같은 **`vX.Y.Z` 태그를 main에 있는 커밋에
+**한 단계로**: `Nightshift.Version`(`Nightshift.cs`) 숫자부와 같은 **`vX.Y.Z` 태그를 main에 있는 커밋에
 push**하거나, **GitHub 화면에서 그 릴리스를 만든다** (Releases → Draft a new release → 새 태그
 `vX.Y.Z`, Target `main` → Publish release — 제목·본문은 비워도 된다). 나머지는 워크플로가 한다:
 
@@ -269,7 +285,10 @@ git push origin v0.17.1
    맞는지 본다. 기술자 tag가 `audio-<pack>`이 아니거나 멘트 집합이 다르면 **새 팩이 필요** — 새
    ID는 숫자 꼬리 +1(`kokoro-v015` → `kokoro-v016`, 이미 공개된 ID는 건너뜀). 기술자가 가리키는
    `audio-<pack>` 릴리스가 없거나 초안이면(preflight의 읽기 토큰엔 초안이 안 보여 둘을 가르지
-   못한다), 또는 공개된 팩의 자산이 기술자와 다르면 새 팩을 렌더하지 않고 실패
+   못한다), 또는 공개된 팩의 자산이 기술자와 다르면 새 팩을 렌더하지 않고 실패. 마지막으로 이 버전의
+   업데이터 확인 주소(`UpdateService.DefaultReleasesUrl` — simrut 사이트의 `/nightshift/releases`)에서
+   GitHub의 `releases/latest` 매니페스트가 그대로 나오는지 본다. 사이트 워커가 배포되지 않았으면 게시
+   실행은 실패, dry run은 경고 (GitHub latest에 매니페스트가 없으면 비교할 것이 없어 건너뜀)
 2. **gates** — `build-check.sh` + `replay-check.sh` (`TEAMRADIO56_STRICT=1`)
 3. **audio** (새 팩이 필요할 때만) — `audio-pack.yml`을 불러 렌더 → **Microsoft Defender 검사**
    (scan 잡, Windows — 팩을 공개하기 **전**, 위협·검사기 이상이면 여기서 멈춰 팩 릴리스도 기술자
@@ -335,6 +354,23 @@ Run workflow의 `simhub_version`으로 (새 버전은 zip sha256을 경고로 �
 `install-simhub.ps1` 표에 더한다). `dry_run`을 끄면 main에서 태그 push 없이 게시한다 (태그는
 GitHub이 그 커밋에 만든다, `notes`가 변경 사항, 같은 태그가 있으면 거부).
 
+**Nightshift 테스트 빌드**: 정식 릴리스 전에 PC(git·GitHub 로그인 없음)에서 받아 보는 빌드.
+Actions → release → Run workflow에서 브랜치를 고르고 **`test_build`를 켠다** (`dry_run`은 켠 채로 —
+끄면 preflight가 거부한다). 워크플로 실행 권한이 없으면(push만 되는 자동화) **`release-test/`로 시작하는
+브랜치를 push**해도 같다 (`git push origin HEAD:release-test/nightshift`, 같은 브랜치를 다시 push하면 새
+테스트 빌드). 아무 커밋이어도 되고 게시된 최신과 버전을 비교하지 않는다. dry run과 같은
+관문(gates → Windows 빌드·Defender 검사 → verify-artifact → attest)을 지난 파일을 **publish-test** 잡이
+`.github/scripts/publish-test.sh`로 **프리릴리스 `nightshift-test`** 하나에 올린다 — 지난 테스트 빌드를
+지우고(프리릴리스일 때만, 태그까지) 이 커밋에 다시 만든다. latest가 아니라 사용자 업데이터와 정식 게시의
+버전 비교에 걸리지 않는다. Defender 보고서는 정식 게시처럼 음성 팩 검사까지 요구한다. PC에서는
+**`https://simracing-utils.pages.dev/nightshift/test`** 가 이 릴리스의 zip을 낸다 (사이트 워커가 매니페스트의
+`plugin_asset`을 읽어 넘긴다). 사이트 메뉴의 **테스트** 탭(`/test/`)에 이 링크와 지금 올라온 빌드(버전 · 브랜치 @
+커밋 · 시각)가 있다. 매니페스트는 빌드한 그대로라 `tag=v<버전>`이다. 그래서 테스트 빌드의
+플러그인으로 [업데이트 확인]을 하면 latest와 비교한다. 멘트 집합이 바뀐 커밋이면 지금 음성 팩으로
+빌드하므로 새 문장은 자막만 나간다. 승인 환경(`release`)은 쓰지 않는다 — 사용자에게 가는 길이 아니고,
+쓰기 권한(`contents: write`)은 이 잡에만 있다. 직렬화 그룹은 정식 게시와 따로다
+(`release-publish-test`).
+
 **캐시**: SimHub 설치본과 코코로 모델은 Actions 캐시에 둔다. 캐시는 ref별이라 태그 실행이
 저장한 캐시는 다음 태그가 못 쓴다 — main에서 한 번 dry run을 돌려 데워 두면 이후 태그는
 main 캐시를 쓴다.
@@ -351,7 +387,23 @@ pack=kokoro-v016
 tag=audio-kokoro-v016
 asset=teamradio56_kokoro_v016_1of7.zip,<sha256>,<바이트 수>
 ...
+delta=kokoro-v015,teamradio56_kokoro_v016_from_kokoro_v015.zip,<sha256>,<바이트 수>
 ```
+
+**변경분 zip (`delta=`, 선택)** — 이전 팩이 설치된 사용자는 전체 팩(약 180 MB) 대신 새 팩에만 있는
+클립을 모은 zip 하나만 받는다. 클립 이름은 목소리·톤·문장·효과 버전의 해시라 이름이 같으면 같은
+소리이므로, 이름 집합만 비교해 만든다. audio-pack의 pack 잡이 렌더 뒤 지금 기술자가 가리키는 이전 팩
+zip을 공개 주소에서 받아 기술자와 대조하고(`pack_audio.py verify --no-delta`) `pack_audio.py build
+--prev-dir`가 변경분 zip을 같은 폴더에 만들어 기술자에 `delta=` 줄을 쓴다. 이전 팩을 못 받거나
+기술자와 다르거나, 변경분이 zip 하나 한도(24 MiB, 비압축)를 넘으면(효과 버전이 바뀌어 전부 새 이름
+등) 변경분 없이 전체만 낸다. 변경분 zip도 팩 zip과 똑같이 scan 잡 Defender 검사 → publish 보고서
+대조 → 같은 `audio-<pack>` 릴리스 → 공개 주소 sha256 확인을 거친다 (`pack_audio.py verify`는 그
+항목이 팩 zip 항목의 부분집합인지도 본다). 플러그인 릴리스는 매니페스트에 `audio_delta_from` ·
+`audio_delta_asset` · `audio_delta_sha256` · `audio_delta_size`를 더하고(check-audio-release가 변경분도
+받아 build의 Defender 검사가 같이 보고, publish-release가 팩 릴리스에 있는지 다시 확인한다), 옛
+플러그인은 모르는 키라 무시하고 전체를 받는다. 플러그인(`UpdateService.InstallAudioPack`)은 설치된
+팩 표식이 `audio_delta_from`과 같을 때만 변경분을 받고(미완료 표식이면 전체), 그 길이 실패하면(없음·
+검증·풀기) 전체 팩으로 다시 한다 — 취소는 그대로 취소. 설정 화면의 크기도 변경분 크기로 보인다.
 
 - **멘트 집합이 바뀔 때만** 새 팩. 보통은 릴리스 실행이 알아서 만든다(위 3단계 — 기술자는
   main에 커밋). 따로 만들려면 Actions → **audio-pack** → Run workflow, `pack`에 **새 ID**
@@ -379,6 +431,44 @@ asset=teamradio56_kokoro_v016_1of7.zip,<sha256>,<바이트 수>
   --prerelease --latest=false`. 또는 원인을 풀고 publish 잡만 다시 실행 (남은 초안은 지우고
   다시 올린다). 이미 **공개된** `audio-<pack>`이 있으면 그 팩 ID로는 다시 내지 않는다.
 
+### 목소리별 음성 팩 (영어 · 한국어 남성 · 한국어 여성)
+
+목소리마다 음성 팩이 따로 있다 (`voices.py` ↔ `RadioVoices.cs`, replay-check가 대조):
+
+| 목소리 | 엔진 · 이름 | 기술자 | 팩 ID | 매니페스트 키 | 설치 폴더 |
+|---|---|---|---|---|---|
+| `en-george` | kokoro `bm_george` | `voice_lines/audio_pack.txt` | `kokoro-v<숫자>` | `audio_*` | `audio_cache` |
+| `ko-m1` | supertonic3 `M1` | `voice_lines/audio_pack_ko_m1.txt` | `supertonic3-ko-m1-v<숫자>` | `audio_ko_m1_*` | `audio_cache_ko_m1` |
+| `ko-f4` | supertonic3 `F4` | `voice_lines/audio_pack_ko_f4.txt` | `supertonic3-ko-f4-v<숫자>` | `audio_ko_f4_*` | `audio_cache_ko_f4` |
+
+- **클립 이름**: md5(`{엔진}|{이름}|{톤}|{문장}`) 앞 20자 (+ `_rfx3.wav` / `_seg1.wav`) — kokoro는 예전 그대로
+  `kokoro|bm_george|…`. 목소리마다 이름이 달라 한 폴더에 섞여도 서로 가리지 않는다. 한국어 두 목소리는 같은
+  문장 집합(통문장 약 1,130 + 문장 세그먼트 약 8,900)에 이름만 다르다.
+- **Supertonic 3 렌더 설정** (`tts.SupertonicEngine`): 품질 16단계, 문장마다 시드 1234로 시작 잡음 고정·잡음 폭
+  0.7(같은 문장은 다시 렌더해도 같은 소리, 문장마다 높낮이가 덜 흔들린다), 톤별 속도 urgent 1.15 · casual 1.0.
+  합성 입력만 `speech_ko.py`로 읽을 글자로 바꾼다 (P3 → "피 쓰리", 2.4초 → "이 점 사 초", 2대 → "두 대",
+  GT3 → "지티 쓰리") — 클립 이름·자막은 원문이라 C# 대응이 없다. 모델은 supertonic==1.3.1이 고정한
+  `Supertone/supertonic-3@724fb5ab` (`tools/requirements-pack-ko.txt`, `.github/scripts/supertonic-models.sh`).
+  설정이나 모델이 바뀌면 voices.py의 엔진 이름(`supertonic3`)을 바꿔 옛 클립과 섞이지 않게 한다.
+- **라이선스**: Supertonic 3은 BigScience OpenRAIL-M — 출력물에 권리를 주장하지 않고, 사용 제한(Attachment A)을
+  지키고 기계 생성임을 밝혀야 한다. 설정 화면(한국어 목소리를 고르면 늘 보이는 안내 줄), README 크레딧,
+  `audio-<pack>` 릴리스 본문(publish-audio.sh가 `VOICE_ENGINE=supertonic3`이면 덧붙인다)에 밝힌다.
+  모델 파일은 배포하지 않는다.
+- **한국어 팩 만들기**: Actions → **audio-pack** → `voice` = `ko-m1`(또는 `ko-f4`), `pack` =
+  `supertonic3-ko-m1-v001`(다음은 v002 …). 흐름은 영어 팩과 같다 (렌더 전 게이트 → Supertonic 모델(고정 리비전,
+  캐시) → 샤드 6개 렌더 → zip 분할·변경분 → 렌더 후 게이트(실캐시 100%, 그 목소리 기술자·멘트 집합 대조) →
+  Defender → `audio-<pack>` 프리릴리스 → 그 목소리 기술자 커밋). 기술자에 아직 줄이 없으면(첫 팩) 변경분 없이
+  전체만 낸다.
+- **플러그인 릴리스는 한국어 팩을 렌더하지 않는다** — release.ps1이 한국어 기술자에 줄이 있으면 매니페스트에
+  `audio_ko_m1_*` 줄을 쓰고(ReleaseCheck가 기술자와 대조), release preflight가 그 `audio-<pack>` 릴리스가
+  정말 있고 자산이 기술자와 같은지 본다 (`check-audio-release.sh`, `NO_RENDER=true`). 멘트 집합이 바뀌었으면
+  경고만 — 빠진 멘트는 자막으로만 나가니 위 단독 실행으로 새 팩을 낸다. 기술자에 줄이 없으면 알림만
+  (매니페스트에 그 목소리 줄이 없고, 설정 화면이 받을 팩이 없다고 알린다).
+- **플러그인**: 설정 `RadioVoice`가 무전 언어(`Messages.SetLanguage`)·클립 키·팩 폴더를 정한다. 업데이터는 확인할
+  때의 목소리로 매니페스트를 보고(`ReleaseManifest.ForVoice`), 확인 뒤 목소리를 바꿨으면 설치를 거부한다
+  (`VoiceChanged` — 다른 목소리 폴더에 풀지 않게). 목소리를 바꿔 엔진을 다시 시작하면 그 목소리 팩으로 다시
+  확인한다 (시작 시 확인이 켜져 있을 때).
+
 ### 필요한 저장소 설정
 
 - Actions 사용, 워크플로 권한은 기본(읽기)이어도 된다 — 잡마다 필요한 권한을 적어 두었다
@@ -389,6 +479,9 @@ asset=teamradio56_kokoro_v016_1of7.zip,<sha256>,<바이트 수>
 - (선택) Environment `release`에 Required reviewers를 걸면 게시 잡마다 승인을 받는다
   (릴리스 실행 안의 음성 팩 게시도)
 - 변경 불가(immutable) 릴리스를 켜면 화면에서 만든 릴리스는 이어받지 못한다 — 태그 push로
+- simrut 사이트(Cloudflare Pages, main)에 `/nightshift/releases`·`/nightshift/test`·`/nightshift/download`
+  워커가 배포돼 있어야 한다 — 플러그인의 업데이터 확인 주소라서, 사이트 주소를 쓰는 버전의 첫 게시
+  전에 (preflight가 확인한다). 파일은 계속 이 저장소의 릴리스에 있고 사이트는 302로 넘기기만 한다
 - 빌드 출처 증명(attest 잡)은 공개 저장소에서 된다 (비공개 저장소는 GitHub Enterprise Cloud가 필요 —
   아니면 attest 잡이 실패해 게시하지 않는다)
 
@@ -485,13 +578,18 @@ gh/curl/git으로 돌려(네트워크 없음) 게시·이어받기·dry run 판�
 두 DLL을 **SimHub 설치 폴더 루트**에 복사한다 (하위 폴더 아님):
 
 ```powershell
-copy src\TeamRadio56.SimHub\bin\Release\net48\TeamRadio56.*.dll "C:\Program Files (x86)\SimHub\"
+copy src\TeamRadio56.SimHub\bin\Release\net48\Nightshift.*.dll "C:\Program Files (x86)\SimHub\"
 ```
 
-SimHub을 재시작하면 첫 실행 시 **"새 플러그인을 활성화할까요?"** 창이 뜬다 →
-teamradio56 체크. (안 뜨면 SimHub → Settings → Plugins에서 수동 활성화.)
+프로젝트 폴더·네임스페이스는 아직 `TeamRadio56.*` 이고 빌드 결과(AssemblyName)만 `Nightshift.*` 다.
+0.20.x 이하의 `TeamRadio56.Core.dll`·`TeamRadio56.SimHub.dll` 이 SimHub 폴더에 있으면 지운다
+(`update.bat` 은 알아서 지운다).
 
-활성화되면 SimHub **좌측 메뉴에 "teamradio56"** 항목이 생긴다.
+SimHub을 재시작하면 첫 실행 시 **"새 플러그인을 활성화할까요?"** 창이 뜬다 →
+Nightshift 체크. (안 뜨면 SimHub → Settings → Plugins에서 수동 활성화.)
+
+활성화되면 SimHub **좌측 메뉴에 "Nightshift"** 항목이 생긴다. 클래스 이름이 `TeamRadio56Plugin`이던
+버전에서 올라오면 SimHub이 새 플러그인으로 보고 한 번 더 묻는다 — 설정 파일은 이름이 그대로라 이어진다.
 
 ## 파이썬 단독 앱과 함께 쓰지 않기
 
@@ -504,21 +602,35 @@ teamradio56 체크. (안 뜨면 SimHub → Settings → Plugins에서 수동 활
 
 ## 설정 화면
 
-| 섹션 | 내용 |
+맨 위(탭 밖)는 늘 보이고, 그 아래가 탭 다섯 개다(상태 · 대시보드 · 데이터 · 팀라디오 · 업데이트). 언어를 바꿔
+화면을 다시 그려도 고른 탭은 유지된다. 모듈 구조는 [docs/NIGHTSHIFT.md](../docs/NIGHTSHIFT.md).
+
+모양은 Nightshift 대시 시리즈와 같다(`Theme.cs`): SimHub 테마와 상관없이 검정 바탕, 섹션마다 오른쪽 위가 잘린
+어두운 칸, 작은 회색 제목, 강조색은 라임 하나(탭 밑줄, 주 버튼, 켜진 스위치, 연결됨, 업데이트 있음). 잘린 모서리의
+삼각형은 그 칸에 알릴 것이 있을 때만 켠다 — 라임 업데이트 있음, 호박색 주의(고친 흔적, 새 플러그인 필요), 빨강
+실패·음성 팩 없음, 민트 재시작. 버튼(주/보조)·스위치·탭은 직접 그린 템플릿이고, 콤보·슬라이더·글 칸·툴팁은 SimHub
+테마 그대로다(밝은 테마의 드랍다운 위에 밝은 글자를 박지 않으려고). SimHub 컨트롤이 MahApps 강조색을 동적
+리소스로 읽으면 이 화면 안에서는 라임으로 바꾼다. 워드마크·큰 숫자는 Bahnschrift(Windows 10부터 기본), 없으면 Segoe UI.
+
+| 탭 · 섹션 | 내용 |
 |---|---|
-| (맨 위) | 화면 언어(한국어/English), 버전(플러그인 소개는 제목의 ⓘ 툴팁), 업데이트·음성 팩 안내 배너 — 음성 팩이 없으면 빨간 "[음성 팩 업데이트]를 누르세요" |
-| 상태 | 연결 램프(LMU / iRacing), 데이터 원천 줄(iRacing / LMU 내장 공유 메모리 / rF2 DLL, 대기 중이면 Enable Plugins·DLL·iRacing 안내, 내장 메모리 값 검증 실패 경고), 현재 트랙/순위/랩/연료/속도, 최근 무전 5건(말하지 않은 콜은 `(무음)`), [테스트 발화](결과는 버튼 아래) [로그 열기] [설정 파일 열기] |
-| 엔진 | 내장 엔진 상태 — 효과본 수(음성 팩 폴더 경로는 상태 줄의 ⓘ 툴팁), 설치된 팩(또는 없음/설치 미완료와 [음성 팩 업데이트] 안내), 자막으로만 낸 콜 수, 팩에 없는 멘트 수. 음성 팩 폴더(비우면 자동 탐색), [엔진 재시작](엔진이 아직 안 읽은 설정 변경이 있으면 옆에 "설정이 바뀌었습니다" 안내) |
-| 음성 | 출력 on/off (끄면 자막·최근 무전에만) — 목소리는 kokoro 음성 팩 하나뿐, 볼륨은 Windows 믹서로 |
-| 수다스러움 | quiet / normal / chatty 프리셋 (긴급 콜은 항상 나감) |
-| 트래픽 | 나란히 판정 거리, 스타트 스포터 모드 길이, 좌우 반전, 레이스에서만, 좌우 콜 |
-| HUD 대체 | 매 랩 랩타임, N랩마다 상황 리포트 (0이면 슬라이더 값이 "끔") |
-| 동작 | 주행 중에만 발화, 세션 녹화 (DLL 옆 `teamradio56_recordings`) |
-| 업데이트 | 현재/최신 버전, 음성 팩, [업데이트 확인] [플러그인 업데이트] [음성 팩 업데이트] [취소] [릴리스 페이지], 시작 시 확인 |
+| (맨 위) | 워드마크 NIGHTSHIFT ////, 버전(플러그인 소개는 워드마크의 ⓘ 툴팁), 오른쪽에 연결 램프(LMU / iRacing 연결되면 라임, 기다리는 중이면 회색 — 잘못이 아니라서)와 화면 언어(한국어/English). 그 아래 알림 띠 — 새 버전·재시작·되돌리기 실패·옛 DLL·음성 팩 없음(빨간 "[음성 팩 업데이트]를 누르세요"). 띠의 //// 와 모서리가 알림의 색이고, 누르면 업데이트 탭으로 |
+| **상태** | 요약 칸 네 개(2×2). **게임**: 연결된 게임, 데이터 원천 줄(iRacing / LMU 내장 공유 메모리 / rF2 DLL, 대기 중이면 Enable Plugins·DLL·iRacing 안내, 내장 메모리 값 검증 실패 경고 — 경고면 빨간 모서리). **대시보드**: 설치한 대시 수(기록이 있고 djson 이 그대로 있는 것 — 목록을 받지 않아도 안다), 목록을 받았으면 업데이트 수(라임 모서리)·모두 최신, DashTemplates 가 없으면 빨강. **팀라디오**: 켜짐/꺼짐, 마지막 무전(음성 팩이 없으면 빨강). **업데이트**: 지금 버전, 새 버전(라임)·재시작(민트)·되돌리기 실패(빨강). 게임 칸 말고는 누르면 그 탭으로. 아래 **파일**: [로그 열기] [설정 파일 열기] |
+| **대시보드** | 사이트 목록(`/dashboards/catalog.json`) 하나를 맨 위의 전환으로 나눠 한쪽씩 — **NIGHTSHIFT ////** 은 Nightshift 시리즈(목록의 `series` 가 `nightshift`), **그 밖의 대시보드** 는 나머지, 쪽마다 개수. 두 쪽 같은 모양: 대시마다 왼쪽에 그림(사이트의 스크린샷, 누르면 사이트 페이지), 이름, 상태(설치 안 됨 / 설치됨·최신 / 업데이트 있음 / 설치한 뒤 고친 흔적 있음 / 이미 있음(직접 가져온 것)), 소개, [설치]·[업데이트]·[다시 설치], 같은 배치의 MOZA 판이 있으면 [MOZA 판 받기], [사이트에서 보기], 진행·결과 한 줄(MOZA 판은 저장한 경로와 Pit House 에서 가져오는 법, [폴더에서 보기]). 짝 없는 Nightshift 시리즈 MOZA 대시는 Nightshift 쪽에 받기만 하는 카드로. 위에 [목록 새로고침], [DashTemplates 폴더 열기], 목록 상태(보는 쪽의 개수·확인 시각·실패 이유, 그쪽에 보일 대시가 없으면 그렇다고). 목록은 탭을 처음 열 때 받는다(시작할 때는 받지 않는다). 고친 흔적·직접 가져온 대시는 덮기 전에 묻는다. 대시가 `min_plugin` 보다 낮은 플러그인이면 "그 칸이 - 로 보인다" 안내(설치는 막지 않음). 설치 위치는 SimHub 폴더의 `DashTemplates`, 기록은 `nightshift_dashboards.txt` — 동작과 규칙은 docs/NIGHTSHIFT.md 의 Dashboards |
+| **데이터** | 플러그인이 낸 속성 전부 — 그룹(연결 / 데이터 모듈 / 스포터·순위 / 무전)마다 `Nightshift.이름`, 지금 값(null 은 `-`, 숫자는 점 소수), 뜻. 탭이 보이는 동안 1초마다 다시 읽는다. 이름을 누르면 클립보드에 복사. 목록은 `Nightshift.ExposedProperties` — SimHub에 내는 `Expose(…)` 호출과 같은 목록이라 속성을 더하면 탭에도 나온다. 뜻은 Loc 의 `prop_` + 이름(점은 `_`, 소문자) 키이고, build-check 가 속성마다 그 키가 ko/en 에 있는지 본다 |
+| **팀라디오** · 모듈 | **팀라디오 켜기** (설정 키 `RadioEnabled`) — 설정 파일이 없는 새 설치는 끔, 키가 없는 예전 설정 파일(업데이트)은 켬. 끄면 무전 엔진과 음성 워커를 내리고, 켤 때까지(SimHub을 다시 켜도) 띄우지 않는다. 꺼져 있으면 아래 섹션 대신 안내 한 줄만 보이고, 음성 팩 이야기(빨간 안내, 새 음성 팩 배너, 업데이트 탭의 음성 팩 줄·버튼, 음성 팩이 없어 하는 시작 시 확인)를 하지 않는다. 켜면 엔진이 팩 상태를 읽은 뒤 음성 팩이 없으면 받을지 묻는다 — 확인 결과가 없으면 확인부터 하고, [예]면 업데이트 탭으로 옮겨 받는다. 오버레이 속성(스포터·순위·갭)은 꺼져 있어도 나온다 |
+| 　· 무전 상태 | 현재 트랙/순위/랩/연료/속도 (꺼져 있으면 "팀라디오가 꺼져 있습니다."), 최근 무전 5건(말하지 않은 콜은 `(무음)`), [테스트 발화](결과는 버튼 아래 — 음성 출력이 꺼져 있어도 소리를 낸다) |
+| 　· 엔진 | 내장 엔진 상태 — 효과본 수(음성 팩 폴더 경로는 상태 줄의 ⓘ 툴팁), 설치된 팩(또는 없음/설치 미완료와 [음성 팩 업데이트] 안내), 자막으로만 낸 콜 수, 팩에 없는 멘트 수. 음성 팩 폴더(비우면 자동 탐색), [엔진 재시작](엔진이 아직 안 읽은 설정 변경이 있으면 옆에 "설정이 바뀌었습니다" 안내) |
+| 　· 음성 | 무전 목소리(영어 George / 한국어 남성 / 한국어 여성 — 한국어를 고르면 "AI 합성 음성" 안내 줄), 출력 on/off (끄면 자막·최근 무전에만), 볼륨은 Windows 믹서로 |
+| 　· 수다스러움 | quiet / normal / chatty 프리셋 (긴급 콜은 항상 나감) |
+| 　· 트래픽 | 나란히 판정 거리, 스타트 스포터 모드 길이, 좌우 반전, 레이스에서만, 좌우 콜 |
+| 　· HUD 대체 | 매 랩 랩타임, N랩마다 상황 리포트 (0이면 슬라이더 값이 "끔") |
+| 　· 동작 | 주행 중에만 발화, 세션 녹화 (DLL 옆 `teamradio56_recordings`) |
+| **업데이트** · 플러그인과 음성 팩 | 현재/최신 버전, 음성 팩, [업데이트 확인] [플러그인 업데이트] [음성 팩 업데이트] [취소] [릴리스 페이지], 시작 시 확인 |
 
 바꾸는 즉시 `teamradio56.settings.txt`(DLL 옆)에 저장된다. 엔진에 반영하려면 [엔진 재시작] — 엔진이
 시작할 때만 읽는 설정(수다스러움·트래픽·HUD 대체·동작·음성 팩 폴더)이 바뀌어 있으면 버튼 옆에 안내가 뜨고,
-재시작하거나 원래 값으로 되돌리면 사라진다. 음성 출력·화면 언어는 누르지 않아도 바로 반영된다.
+재시작하거나 원래 값으로 되돌리면 사라진다. 팀라디오 켜기·음성 출력·화면 언어는 누르지 않아도 바로 반영된다.
 항목·섹션 설명은 늘 보이는 회색 글씨가 아니라 마우스를 올렸을 때 툴팁으로 뜬다 (설명이 있는 라벨·섹션
 제목 옆에 ⓘ). 상태 줄, 데이터 원천 안내, 경고, 배너, 업데이트 상태처럼 읽고 움직여야 하는 글은 그대로 보인다.
 예전 버전이 저장한 키(엔진 모드, edge 보이스·속도, 무전 효과·노이즈, 볼륨, 섞임 허용, 멘트 언어, LLM,
@@ -527,27 +639,49 @@ teamradio56 체크. (안 뜨면 SimHub → Settings → Plugins에서 수동 활
 ## 이번 단계에서 확인할 것
 
 1. 빌드가 통과하는가
-2. SimHub 좌측 메뉴에 **아이콘과 함께** teamradio56이 뜨는가
+2. SimHub 좌측 메뉴에 **아이콘과 함께** Nightshift가 뜨는가 — 설정 화면의 탭 다섯 개(상태·대시보드·데이터·팀라디오·업데이트)가
+   그려지고, 탭마다 따로 스크롤되는가
 3. 설정 화면이 그려지고, 값을 바꾸면 설정 파일에 반영되는가 — ⓘ 항목에 마우스를 올리면 설명 툴팁이 읽히는 색으로 뜨는가,
    라벨에서 ⓘ·컨트롤로 옮겨 가도 툴팁이 깜빡이지 않는가, 프리셋 목록을 연 채 항목 위를 지나도 줄 툴팁이 선택지를
    가리지 않는가, 트래픽 설정을 바꾸면 [엔진 재시작] 옆 안내가 뜨고 누르면 사라지는가
 4. [테스트 발화] 누르면 소리가 나는가 (음성 팩이 없으면 "음성 팩이 없어 무음 — [음성 팩 업데이트]")
 5. 음성 팩이 없을 때 맨 위 빨간 안내 → [음성 팩 업데이트] → 끝나면 안내가 사라지고 소리가 나는가
-6. LMU를 켜면 상태 램프가 초록으로 바뀌고 **실제 값**(트랙/순위/연료/속도)과
-   최근 무전이 보이는가 — 그리고 **실제 콜이 들리는가**
+6. LMU를 켜면 맨 위 연결 램프와 상태 탭 게임 칸이 라임으로 바뀌고 팀라디오 탭 무전 상태에
+   **실제 값**(트랙/순위/연료/속도)과 최근 무전이 보이는가 — 그리고 **실제 콜이 들리는가**
+7. **팀라디오 켜기**를 끄면 팀라디오 탭이 안내 한 줄로 바뀌고 주행 중 콜이 나오지 않는가, 업데이트 탭의
+   [음성 팩 업데이트]가 사라지는가, SimHub을 다시 켜도 꺼진 채인가, 다시 켜면 콜이 돌아오는가 — 꺼져 있는 동안에도
+   `Nightshift.Spotter.*`·`Nightshift.Race.*` 프로퍼티가 움직이는가
+8. **새 설치**(설정 파일·음성 팩 없이 DLL만): 팀라디오가 꺼진 채 시작하고 빨간 음성 팩 안내가 없는가 → 켜면 몇 초 안에
+   "음성 팩 …을 지금 받을까요 (약 … 다운로드)?"가 뜨는가 → [예]면 업데이트 탭으로 옮겨 진행률이 보이고, 끝나면
+   말하는가 → [아니요]면 빨간 안내만 남는가. 설정 파일이 있던 사용자(업데이트)는 켜진 채 시작하는가
+9. **데이터** 탭: LMU 주행 중 값이 1초마다 바뀌는가(`Car.Class`, `Fuel.Pct`, `PitLimiter`, 스포터·순위), 이름을 누르면
+   복사되는가, 세션 밖에서는 Data 모듈 값이 `-` 인가
+10. **대시보드** 탭: 처음 열면 목록이 뜨는가, 카드마다 왼쪽에 그림이 뜨는가(누르면 사이트 페이지), [DashTemplates 폴더 열기]가 SimHub 의 대시 폴더를 여는가(아니면 경로가
+   틀린 것), [설치] 뒤 Dash Studio 에 대시가 바로 보이는가 아니면 SimHub 을 다시 켜야 하는가, 글꼴·썸네일이 더블클릭
+   임포트와 같은가, 대시를 열기만 했는데 "고친 흔적 있음"으로 바뀌지는 않는가, 이미 임포트해 둔 대시는 "이미 있음"으로
+   뜨고 [설치] 때 묻는가, 맨 위 전환에서 NIGHTSHIFT 를 고르면 Nightshift iPad·Wheel 만, 그 밖의 대시보드를 고르면 나머지만 보이는가(옆의 개수가 맞는가).
+   Nightshift FSR2 카드(Wheel 이 갤러리에 오르면 Wheel 카드)의 [MOZA 판 받기]: 저장 대화상자가 다운로드 폴더와 `Nightshift_FSR2.mzdash` 로 열리는가,
+   저장한 파일을 Pit House 가 Import 하는가, [폴더에서 보기]가 그 파일을 고른 채 탐색기를 여는가
+11. **화면 모양**(Nightshift 테마): 바탕이 검정이고 섹션이 오른쪽 위가 잘린 칸으로 보이는가, 워드마크·큰 숫자가
+   Bahnschrift 로 나오는가, 탭 머리가 회색 글에 고른 탭만 흰 글·라임 밑줄인가, 버튼(주 버튼은 라임 테두리)·스위치가
+   눌리고 키보드 포커스가 보이는가(Tab 키), 콤보·슬라이더·글 칸이 검정 바탕에서 읽히는가(밝은 SimHub 테마도),
+   슬라이더·콤보의 강조색이 라임으로 바뀌는가(안 바뀌면 SimHub 이 MahApps 키를 쓰지 않는 것 — 문제는 아님),
+   상태 탭 칸을 누르면 그 탭으로 가는가, 알림 띠를 누르면 업데이트 탭으로 가는가, 업데이트가 있을 때 칸 모서리가
+   라임으로 켜지는가
 
 **로그 파일**: SimHub 폴더의 `teamradio56.log` — SimHub 로그 API에 의존하지
 않는 독립 채널이라, 플러그인이 로드만 되면 무조건 기록이 남는다.
 
 기대 로그:
 ```
-==== teamradio56 0.9.0-simhub-engine 시작 ====
-설정 파일 없음 — 기본값 사용 (...\teamradio56.settings.txt)
+==== Nightshift 0.20.1-lite 시작 ====
+설정 파일 없음 — 새 설치로 보고 기본값 사용, 팀라디오 꺼짐 (...\teamradio56.settings.txt)
 구조체 레이아웃 검증 통과 (Telemetry 241680B / Scoring 75312B / Extended 10152B)
 LMU 내장 공유 메모리 레이아웃 검증 통과 (LMU_Data 324820B, 최대 104대)
 초기화 완료. 로그: ... / 설정: ...
-목소리: kokoro 음성 팩 (상태 ok)
-내장(C#) 엔진 — 분석기 9종, 영어 무전. 음성 팩 폴더: ...\audio_cache (팩 kokoro-v016, 무전 효과본 1223개, ...)
+팀라디오 꺼짐 — 무전 엔진을 띄우지 않습니다   ← 새 설치. 켜면 "팀라디오 켜짐"과 아래 두 줄 (업데이트 사용자는 처음부터 아래 두 줄)
+목소리: en-george 음성 팩 (kokoro bm_george, 상태 ok)
+내장(C#) 엔진 — 분석기 9종, 무전 목소리 en-george (en). 음성 팩 폴더: ...\audio_cache (팩 kokoro-v016, 무전 효과본 1223개, ...)
 초기화 완료. 로그: ... / 설정: ...
 SimHub 게임 이름: 'LMU'            ← 실제로 뭐라고 나오는지 알려주세요
 LMU 내장 공유 메모리(LMU_Data) 갱신 감지 — gameVersion 원시값 …   ← 이 숫자도 알려주세요 (인코딩 미확정)
@@ -579,12 +713,12 @@ LMU 내장 공유 메모리 값 검증 통과 (플레이어 mID 일치, 타이�
 | `IWPFSettingsV2를 구현하지 않습니다` / 멤버 불일치 | SimHub 버전별 API 차이. 에러에 나온 멤버 이름을 알려주세요 (플러그인 파일 상단 3개 프로퍼티만 고치면 됨) |
 | `'GameData'에 'GameName' 정의가 없습니다` | 진단용 로깅일 뿐 — `_loggedGameName` 블록을 통째로 주석 처리 가능 |
 | `dotnet: 명령을 찾을 수 없음` | SDK 설치 후 PowerShell을 새로 열어야 PATH가 잡힌다 |
-| 설정 화면 글자나 ⓘ 툴팁 글자가 안 보임 | SimHub 테마와 색 충돌 (툴팁 색은 테마를 그대로 따른다) — 알려주시면 색을 테마 상속으로 바꿉니다 |
+| 설정 화면 글자나 ⓘ 툴팁 글자가 안 보임 | 바탕은 Nightshift 검정이고 콤보·드랍다운·툴팁은 SimHub 테마를 따른다 — 밝은 SimHub 테마에서 어느 글자가 안 보이는지 알려주시면 고칩니다 |
 | 로그에 `구조체 레이아웃 불일치` | 생성기 문제 — 출력된 크기를 알려주세요 |
 | 계속 "게임 대기" (DLL 없이) | LMU 1.2 이상인지, Settings → Gameplay → Enable Plugins를 켜고 게임을 **완전히 재시작**했는지. 로그 `텔레메트리 소스:` 줄의 `LMU_Data:` 사유를 확인 (없음 / gameVersion 0 / 값 이상 / 갱신 없음). 안 되면 rF2 DLL을 설치하면 그쪽으로 읽는다 |
 | 로그에 `LMU 내장 공유 메모리 값 검증 실패` | 게임 업데이트로 레이아웃이 바뀐 듯 — 그 매핑은 쓰지 않고 rF2 DLL로 대체한다. 경고 줄(사유·gameVersion)을 알려주세요 |
 | 플러그인 목록에 안 보임 | DLL을 SimHub **루트**에 뒀는지 확인, SimHub 재시작 |
-| 아무 콜도 소리가 안 남 / 맨 위에 빨간 음성 팩 안내 | 음성 팩이 없거나 설치가 끊겼다 — [업데이트] 섹션의 [음성 팩 업데이트] (꺼져 있으면 먼저 [업데이트 확인]). 끝나면 엔진이 자동으로 다시 시작한다. 예전 파이썬 엔진 모드에서 엔진 실행 파일·`main.py` 옆에 둔 캐시는 더 이상 자동으로 찾지 않는다 — [음성 팩 업데이트]로 DLL 옆에 새로 받거나 **음성 팩 폴더**에 그 경로를 넣는다 |
+| 아무 콜도 소리가 안 남 / 맨 위에 빨간 음성 팩 안내 | 음성 팩이 없거나 설치가 끊겼다 — [업데이트] 탭의 [음성 팩 업데이트] (꺼져 있으면 먼저 [업데이트 확인]). 끝나면 엔진이 자동으로 다시 시작한다. 예전 파이썬 엔진 모드에서 엔진 실행 파일·`main.py` 옆에 둔 캐시는 더 이상 자동으로 찾지 않는다 — [음성 팩 업데이트]로 DLL 옆에 새로 받거나 **음성 팩 폴더**에 그 경로를 넣는다 |
 | 최근 무전에 `(무음)`이 붙음 / 콜이 자막으로만 나감 | 음성 팩에 없는 멘트라 다른 목소리 대신 침묵한 것 (목소리를 섞지 않는다). 로그 `teamradio56.log`의 `[무음]` 줄에 이유가 있다 — `kokoro-miss`(음성 팩에 없는 멘트 → [음성 팩 업데이트], 그래도 남으면 알려주세요), `no-pack`(음성 팩 폴더 없음 → [음성 팩 업데이트]), `play-failed`(오디오 장치) |
 | 뒤차 클래스를 이상하게 부름 / 클래스 이름 없이 "Traffic behind"만 나옴 | 내 클래스와 같은 클래스의 차는 원래 클래스 이름 없이 부른다 ("Car behind.", 랩 돌리러 오는 클래스 리더는 "Traffic behind, …"). 다른 클래스인데 이름이 없으면 게임이 주는 클래스 문자열을 계열(Hypercar/LMP2/LMP3/GTE/GT3)로 못 묶은 것 — 모르는 클래스는 이름 없이 부르고, 베스트 랩이 2% 넘게 빠를 때만 접근 예고한다. 로그 `teamradio56.log`의 `클래스 진단:` 줄(세션마다 처음 본 클래스 문자열 → 계열·서열·호칭, 내 클래스)을 붙여주세요 |
 | 소리가 두 번 들림 / 목소리가 겹침 | 파이썬 단독 앱(launch_with_lmu.bat)이 같이 돌고 있다 — 단독 앱은 플러그인을 감지하면 물러나지만, 플러그인을 쓴다면 Steam 시작 옵션의 launch_with_lmu.bat은 지우세요. 그래도 겹치면 작업 관리자에서 python.exe/teamradio56.exe가 남아 있는지 확인 |
@@ -596,8 +730,9 @@ LMU 내장 공유 메모리 값 검증 통과 (플레이어 mID 일치, 타이�
 연료/페이스/타이어/라이벌/전략/리포터), 세션 브리핑, 멘트 풀(자동 생성),
 보이스 워커 + 음성 팩 재생(통문장 클립 + 문장 세그먼트 조립).
 
-**한 목소리 정책**: 목소리는 kokoro 음성 팩 하나뿐이다. 엔진 시작 때 팩 상태를 한 번 확인하고
-(로그 `목소리: kokoro 음성 팩 (상태 …)`) 모든 콜을 팩의 클립으로 말하거나 아예 말하지 않는다.
+**한 목소리 정책**: 세션의 목소리는 고른 목소리의 음성 팩 하나뿐이다. 엔진 시작 때 팩 상태를 한 번
+확인하고 (로그 `목소리: <id> 음성 팩 (…, 상태 …)`) 모든 콜을 팩의 클립으로 말하거나 아예 말하지 않는다.
+다른 목소리의 팩이 옆 폴더에 있어도 쓰지 않는다 (클립 이름이 목소리마다 다르다 — 아래 "목소리별 음성 팩").
 말하지 않은 콜도 로그 `[무전] 텍스트`, 최근 무전(`(무음)` 표시), `LastRadio` 자막에는 남는다.
 
 - 음성 팩 설치됨(`ok`) → 팩에 있는 멘트는 말하고, 팩에 없는 멘트는 자막만 (다른 목소리로 읽지 않는다)
@@ -634,10 +769,11 @@ bash simhub/verify/replay-check.sh
 문장 세그먼트 집합(단계 1~3, 7219개), 세그먼트 조립 출력 바이트도
 diff한다. 클래스 정규화(tools/class_check.py ↔ 러너 `--class-check`)는 실제 LMU 클래스 문자열
 후보 약 60개의 계열·서열·호칭, 클래스 쌍마다 같은 클래스·빠른 클래스(관측 페이스 포함)·무전 호칭, 진단 로그
-문장, 페이스 중앙값을 바이트 단위로 대조한다. 세션 시작 브리핑도 양쪽 러너가 첫 틱에 내보내 문장을 대조한다 (대조는 en만 —
-플러그인 무전이 영어 고정이다. 파이썬 단독 앱의 한국어는 같은 게이트의 "파이썬 전용 ko 스모크"가
-멘트 풀·퍼즈 규칙·리플레이 실행만 확인한다).
-리플레이마다 en 발화가 전부 통문장 클립이나 문장 세그먼트로 나가는지도 확인한다
+문장, 페이스 중앙값을 바이트 단위로 대조한다. 세션 시작 브리핑도 양쪽 러너가 첫 틱에 내보내 문장을 대조한다. 한국어도 같은 대조를 한다 —
+멘트 풀·팩 파일명(ko-m1·ko-f4)·문장 세그먼트 집합, 커버리지 퍼즈(가상 한국어 팩), 모든 리플레이의
+콜(`--lang ko`)과 커버리지 100%. 한국어 문장 표는 `tools/gen_csharp_phrases.py`가 messages.py에서
+`Messages.Ko.Generated.cs`로 굽는다 (손으로 옮기지 않는다).
+리플레이마다 en·ko 발화가 전부 통문장 클립이나 문장 세그먼트로 나가는지도 확인한다
 (`--coverage --tier 3 --min 100`, 미스면 빠진 문장을 출력). 커버리지 퍼즈
 (tools/coverage_fuzz.py ↔ 러너 `--fuzz-eval`)는 분석기의 발화 판단 함수와 순수 조립 함수에
 도메인 안팎 값 약 36만 건을 넣어 가상 음성 팩으로 판정하고 파이썬 ↔ C# 결과를 대조한다
@@ -761,29 +897,41 @@ C# 멘트 풀(`PhraseLines.Generated.cs`, en만)이 voice_lines와 같은지는
 ## 오버레이 (SimHub 프로퍼티)
 
 플러그인이 Dash Studio/LED에서 쓸 수 있는 프로퍼티를 노출한다
-(`TeamRadio56Plugin.이름`으로 보임). 무전 엔진과 별도로 공유 메모리에서
-직접 계산되므로 스포터 표시가 5Hz로 즉답한다.
+(`Nightshift.이름`으로 보임 — 접두사는 SimHub이 플러그인 클래스 이름으로 붙인다). 스포터·순위·갭은 무전 엔진과
+별도로 공유 메모리에서 직접 계산되므로 5Hz로 즉답하고, **팀라디오를 꺼도 계속 나온다**. `Radio.*`는 무전 엔진이
+내는 값이라 팀라디오가 꺼져 있으면 비어 있다(문자열 `""`, 경과 초 -1, bool false). 아래 표 끝의 `Car.Class`·`Fuel.Pct`·
+`PitLimiter`는 대시보드용 Data 모듈 값이다. 이것들은 모르면 -1·0 대신 **null**이라, 대시에서 `-`로 두기 쉽다.
+설정 화면의 **데이터** 탭에서 지금 값을 바로 볼 수 있다.
 
 | 프로퍼티 | 타입 | 의미 |
 |---|---|---|
-| `LastRadio` / `LastRadioAgeSec` | string / double | 마지막 무전 텍스트 / 경과 초 (자막 페이드용) |
-| `LastRadioDropped` | bool | 마지막 무전을 소리 없이 자막으로만 냈는지 (음성 팩에 없는 멘트, 또는 팩 없음) — 자막을 강조하는 데 쓴다 |
-| `SpotterLeft` / `SpotterRight` | bool | 좌/우 나란히 (유령 차 필터 적용) |
-| `NearestAheadM` / `NearestBehindM` | double | 앞/뒤 최근접 실존 차 거리 m (없으면 -1) |
-| `GapAheadSec` / `GapBehindSec` | double | 동클래스 앞/뒤 시간 갭 (없으면 -1) |
-| `Position` / `ClassPosition` | int | 전체 / 클래스 순위 |
-| `HasDamage` / `HasFuelIssue` | bool | 진행 중 이슈 (경고 칩·LED 트리거) |
 | `Connected` / `InSession` | bool | 상태 |
-| `EngineMode` | string | 항상 `builtin` (예전 대시보드 바인딩 호환용으로만 남김) |
+| `Radio.LastCall` / `Radio.LastCallAgeSec` | string / double | 마지막 무전 텍스트 / 경과 초 (자막 페이드용, 없으면 -1) |
+| `Radio.LastCallDropped` | bool | 마지막 무전을 소리 없이 자막으로만 냈는지 (음성 팩에 없는 멘트, 또는 팩 없음) — 자막을 강조하는 데 쓴다 |
+| `Radio.HasDamage` / `Radio.HasFuelIssue` | bool | 진행 중 이슈 (경고 칩·LED 트리거) |
+| `Spotter.Left` / `Spotter.Right` | bool | 좌/우 나란히 (유령 차 필터 적용) |
+| `Spotter.NearestAheadM` / `Spotter.NearestBehindM` | double | 앞/뒤 최근접 실존 차 거리 m (없으면 -1) |
+| `Race.GapAheadSec` / `Race.GapBehindSec` | double | 동클래스 앞/뒤 시간 갭 (없으면 -1) |
+| `Race.Position` / `Race.ClassPosition` | int | 전체 / 클래스 순위 |
+| `Car.Class` | string / null | 내 차 클래스 계열 `Hypercar` `LMP2` `LMP3` `GTE` `GT3` — 게임 클래스 문자열을 무전과 같은 규칙으로 묶는다. 모르는 클래스(iRacing GTP 등)는 null |
+| `Fuel.Pct` | double / null | 연료 % (남은 연료 / 탱크 용량, 0.1 단위). 용량을 모르면 null |
+| `PitLimiter` | bool / null | 피트 리미터 (LMU·rF2 `mSpeedLimiter`, iRacing 엔진 경고 비트). 내 차 텔레메트리가 없으면 null |
+
+**이름이 바뀌었다 (Nightshift 첫 버전).** 예전 `TeamRadio56Plugin.` 프로퍼티로 만든 오버레이는 새 이름으로 고쳐야 한다:
+`LastRadio`→`Radio.LastCall`, `LastRadioAgeSec`→`Radio.LastCallAgeSec`, `LastRadioDropped`→`Radio.LastCallDropped`,
+`HasDamage`/`HasFuelIssue`→`Radio.HasDamage`/`Radio.HasFuelIssue`, `SpotterLeft`/`SpotterRight`→`Spotter.Left`/`Spotter.Right`,
+`NearestAheadM`/`NearestBehindM`→`Spotter.NearestAheadM`/`Spotter.NearestBehindM`,
+`GapAheadSec`/`GapBehindSec`/`Position`/`ClassPosition`→`Race.` 아래 같은 이름, `Connected`/`InSession`은 그대로.
+`EngineMode`(항상 `builtin`이던 호환용 값)는 없어졌다.
 
 권장 오버레이 구성 (Dash Studio에서 10분 조립, 전부 선택식):
 
-1. **무전 자막** — 하단 중앙 텍스트, `LastRadio` 바인딩,
-   Visibility에 `[TeamRadio56Plugin.LastRadioAgeSec] < 6`
+1. **무전 자막** — 하단 중앙 텍스트, `Radio.LastCall` 바인딩,
+   Visibility에 `[Nightshift.Radio.LastCallAgeSec] < 6`
 2. **스포터 바** — 화면 좌/우 가장자리 빨간 바,
-   Visibility에 `SpotterLeft` / `SpotterRight`
-3. **상태 칩** — 상단 `P[ClassPosition]`, `▲[GapAheadSec]s ▼[GapBehindSec]s`,
-   `HasDamage`일 때만 DAMAGE 칩 표시
+   Visibility에 `Spotter.Left` / `Spotter.Right`
+3. **상태 칩** — 상단 `P[Race.ClassPosition]`, `▲[Race.GapAheadSec]s ▼[Race.GapBehindSec]s`,
+   `Radio.HasDamage`일 때만 DAMAGE 칩 표시
 
 완성한 대시는 우클릭 → Export로 `.simhubdash`를 만들어 배포 zip에 동봉하면
 유저는 더블클릭 임포트로 끝난다.

@@ -1,0 +1,161 @@
+{
+ "format": 1,
+ "dashboards": [
+  {
+   "slug": "ipad-hud",
+   "name": "Race HUD (iPad)",
+   "summary": {
+    "ko": "아이패드를 두 번째 화면으로 쓰는 SimHub 대시보드. 순위와 상대 순위, 랩타임과 섹터, 연료·에너지, 타이어와 손상을 한 화면에 모았습니다.",
+    "en": "A SimHub dashboard that makes an iPad the second screen: standings, relative, lap times and sectors, fuel and energy, tyres and damage on one page."
+   },
+   "url": "/dashboards/ipad-hud/Race_HUD_iPad.simhubdash",
+   "page": {
+    "ko": "/ko/dashboards/ipad-hud/",
+    "en": "/dashboards/ipad-hud/"
+   },
+   "folder": "Race_HUD_iPad",
+   "sha256": "27ea93eb81a0a6c01e959dca239a7b48aa7bd753d98cb875697c2d35793c6962",
+   "size": 499613,
+   "shot": "/dashboards/ipad-hud/shot.png",
+   "shot_sha256": "8ae0a0c6988dea7bd26438b6e3f7e36c54c6c6ed481f94992dc323f2648fb230",
+   "shot_size": 366708
+  },
+  {
+   "slug": "iphone-flags",
+   "name": "Flags (iPhone)",
+   "summary": {
+    "ko": "모니터 위 아이폰에 띄우는 깃발 화면. 깃발이 오르면 화면 전체가 그 색이 되고, 평소엔 타는 차의 메이커 로고가 뜹니다.",
+    "en": "A flag screen for an iPhone above the monitor: the whole screen turns the flag's colour, and at rest it shows the maker's logo of the car you drive."
+   },
+   "url": "/dashboards/iphone-flags/Flags_iPhone.simhubdash",
+   "page": {
+    "ko": "/ko/dashboards/iphone-flags/",
+    "en": "/dashboards/iphone-flags/"
+   },
+   "folder": "Flags_iPhone",
+   "sha256": "6d150a07b325bac2533e3f9b417ca60a03675a0f509813bd9cbd5ba20e29af88",
+   "size": 150021,
+   "shot": "/dashboards/iphone-flags/shot.png",
+   "shot_sha256": "c970b0e07ea9ffa79679eb35496ed45e594b04d3cb216806b906061b8a979330",
+   "shot_size": 45995
+  },
+  {
+   "slug": "iphone-matrix",
+   "name": "LED Matrix (iPhone)",
+   "summary": {
+    "ko": "모니터 위 아이폰을 iFlag 두 개로. 왼쪽은 기어, 오른쪽은 깃발·스포터·순위를 글자 없이 색 덩어리로 보여 줍니다.",
+    "en": "An iPhone above the monitor as two iFlags: the gear on the left, flag, spotter and position on the right as blocks of colour."
+   },
+   "url": "/dashboards/iphone-matrix/LED_Matrix_iPhone.simhubdash",
+   "page": {
+    "ko": "/ko/dashboards/iphone-matrix/",
+    "en": "/dashboards/iphone-matrix/"
+   },
+   "folder": "LED_Matrix_iPhone",
+   "sha256": "1a8f22e044ef943803e9d6127965c297ddf3b731ec9e2866425ff057b5abc358",
+   "size": 123507,
+   "shot": "/dashboards/iphone-matrix/shot.png",
+   "shot_sha256": "27e79b546b5af1fec7e91b058350ff23be252533ccbdcbd4990fe186d560c2d7",
+   "shot_size": 131170
+  },
+  {
+   "slug": "nightshift-ipad",
+   "name": "Nightshift iPad",
+   "summary": {
+    "ko": "Nightshift 시리즈의 아이패드 SimHub 화면. 순위표와 상대 순위, 델타·랩·섹터, 트랙 맵, 에너지와 피트 계획, 완주 판정, 날씨, 타이어와 손상을 보이는 차 그림을 휠과 같은 모양(대괄호로 나눈 칸, 경고할 때 켜지는 깎인 모서리, 라임 박스 안의 델타)으로 모았습니다.",
+    "en": "The Nightshift series' iPad screen for SimHub: standings and relative, delta, laps and sectors, track map, energy, pit plan and finish, weather, a car drawing that shows tyres and damage, in the wheel's look: bracketed cells, cut corners that light to warn, the delta in a lime box."
+   },
+   "url": "/dashboards/nightshift-ipad/Nightshift_iPad.simhubdash",
+   "page": {
+    "ko": "/ko/dashboards/nightshift-ipad/",
+    "en": "/dashboards/nightshift-ipad/"
+   },
+   "folder": "Nightshift_iPad",
+   "sha256": "de6eeac5a46acee4a0f24af0bba22aa4b0efbbc0c2903f069b5827d98a3edd12",
+   "size": 368111,
+   "series": "nightshift",
+   "shot": "/dashboards/nightshift-ipad/shot.png",
+   "shot_sha256": "dc00ee3f4b408fab83f81db71150764f17421931d0926ffdc1ea1060ba15894a",
+   "shot_size": 316774
+  },
+  {
+   "slug": "nightshift-wheel",
+   "name": "Nightshift Wheel",
+   "summary": {
+    "ko": "Nightshift 시리즈의 휠 화면을 SimHub 로 옮긴 판. FSR2 판과 같은 배치(대괄호로 나눈 칸, 라임 박스 안의 기어, 빗금 게이지, 경고할 때 켜지는 깎인 모서리)에 SimHub 의 실시간 델타와 연료 게이지를 더했습니다.",
+    "en": "The Nightshift series' wheel screen for SimHub: the FSR2 layout (bracketed cells, the gear in a lime box, slash gauges, cut corners that light to warn) with SimHub's live delta and a fuel gauge."
+   },
+   "url": "/dashboards/nightshift-wheel/Nightshift_Wheel.simhubdash",
+   "page": {
+    "ko": "/ko/dashboards/nightshift-wheel/",
+    "en": "/dashboards/nightshift-wheel/"
+   },
+   "folder": "Nightshift_Wheel",
+   "sha256": "e2a37d82211323c403cf52ee551879fc37fd1910b3479ac52d1ce66e902ed941",
+   "size": 176927,
+   "shot": "/dashboards/nightshift-wheel/shot.png",
+   "shot_sha256": "1eb2ec0dc40520fa196533cf8aef7606b9ae1cace9da359f8c0fade2f460ed59",
+   "shot_size": 131411
+  }
+ ],
+ "moza": [
+  {
+   "slug": "lmp2-cosworth",
+   "name": "LMP2",
+   "summary": {
+    "ko": "르망 얼티메이트 속 LMP2 의 Cosworth 휠 화면을 MOZA FSR2 에 옮긴 대시보드입니다.",
+    "en": "The LMP2's Cosworth wheel screen from Le Mans Ultimate, moved onto the MOZA FSR2."
+   },
+   "url": "/dashboards/lmp2-cosworth/LMP2_FSR2.mzdash",
+   "page": {
+    "ko": "/ko/dashboards/lmp2-cosworth/",
+    "en": "/dashboards/lmp2-cosworth/"
+   },
+   "file": "LMP2_FSR2.mzdash",
+   "sha256": "9ae8b27ab81c003847c9954e420dffcce49446a398a07f6eed9244e900d369b1",
+   "size": 133089,
+   "shot": "/dashboards/lmp2-cosworth/shot.png",
+   "shot_sha256": "9db8ed20f15246fca7e1d4479c89661a1fb1c0c582664089c6d3ca4ba87a95d0",
+   "shot_size": 161018
+  },
+  {
+   "slug": "nightshift-fsr2",
+   "name": "Nightshift FSR2",
+   "summary": {
+    "ko": "Nightshift 시리즈의 MOZA FSR2 휠 화면. 검정 바탕에 대괄호로 나눈 칸, 라임 박스 안의 기어, 빗금 게이지. 경고할 수 있는 칸은 깎인 모서리가 경고 색으로 켜집니다.",
+    "en": "The Nightshift series' MOZA FSR2 wheel screen: bracketed cells on black, the gear in a lime box, slash gauges; a cell that can warn lights its cut corner."
+   },
+   "url": "/dashboards/nightshift-fsr2/Nightshift_FSR2.mzdash",
+   "page": {
+    "ko": "/ko/dashboards/nightshift-fsr2/",
+    "en": "/dashboards/nightshift-fsr2/"
+   },
+   "file": "Nightshift_FSR2.mzdash",
+   "sha256": "4bd843ff13e1b38daf8c6e504d62df4c90452ed6150ea2b511c2f030a7ea0551",
+   "size": 471965,
+   "series": "nightshift",
+   "shot": "/dashboards/nightshift-fsr2/shot.png",
+   "shot_sha256": "2bed3d2adbb79ebda29858589815d40ec996c7d92011323020709817d90fb8ba",
+   "shot_size": 170563
+  },
+  {
+   "slug": "peugeot-9x8",
+   "name": "Peugeot 9X8",
+   "summary": {
+    "ko": "르망 얼티메이트 속 푸조 9X8 의 실제 휠 화면을 MOZA FSR2 에 옮긴 대시보드입니다.",
+    "en": "The real Peugeot 9X8 wheel screen from Le Mans Ultimate, moved onto the MOZA FSR2."
+   },
+   "url": "/dashboards/peugeot-9x8/Peugeot_9X8_FSR2.mzdash",
+   "page": {
+    "ko": "/ko/dashboards/peugeot-9x8/",
+    "en": "/dashboards/peugeot-9x8/"
+   },
+   "file": "Peugeot_9X8_FSR2.mzdash",
+   "sha256": "bc031f63843737dc4d566b8b7269f9550bae63083af5c2cd3376ee6be20b2cf6",
+   "size": 278167,
+   "shot": "/dashboards/peugeot-9x8/shot.png",
+   "shot_sha256": "6f55d5b63f02997fc4332b2b3c70dcf7025180191cc7839c6d925c7bb55de088",
+   "shot_size": 165897
+  }
+ ]
+}

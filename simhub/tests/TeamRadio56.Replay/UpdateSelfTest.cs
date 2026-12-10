@@ -22,8 +22,10 @@ namespace TeamRadio56.Replay
         private static readonly List<string> Failures = new List<string>();
         private static string _root;
 
-        private const string CoreDll = "TeamRadio56.Core.dll";
-        private const string SimHubDll = "TeamRadio56.SimHub.dll";
+        private const string CoreDll = "Nightshift.Core.dll";
+        private const string SimHubDll = "Nightshift.SimHub.dll";
+        private const string LegacyCore = "TeamRadio56.Core.dll";
+        private const string LegacySimHub = "TeamRadio56.SimHub.dll";
         private const string Base = "https://example.invalid/releases";
 
         public static int Run()
@@ -39,8 +41,11 @@ namespace TeamRadio56.Replay
                 Section("플러그인 설치 (가짜 다운로더)", PluginInstall);
                 Section("DLL 교체·롤백", Swaps);
                 Section(".old 정리", Cleanup);
+                Section("예전 이름 DLL 비키기 (TeamRadio56.*.dll)", LegacyRetire);
                 Section("음성 팩 표식·휴리스틱", Markers);
                 Section("음성 팩 설치", AudioInstall);
+                Section("음성 팩 변경분 설치", AudioDeltaInstall);
+                Section("목소리별 음성 팩 (en · ko-m1 · ko-f4)", VoicePacks);
                 Section("확인 주기", Schedule);
                 Section("업데이트 컨트롤러 (백그라운드 흐름)", Controller);
                 Section("HTTP 다운로더 (로컬 서버)", Http);
@@ -230,6 +235,35 @@ namespace TeamRadio56.Replay
             Throws(UpdateErrorKind.BadManifest, () => ReleaseManifest.Parse(ManifestText(audio:
                 "audio_pack=k\naudio_tag=v1\naudio_assets=a.zip\naudio_sha256=" + ShaA + "\naudio_size=0\n")),
                 "audio_size 0");
+            // 변경분 — 이전 팩 사용자는 그 zip만. 틀린 변경분은 매니페스트를 거부하지 않고 없는 것으로 (전체 팩)
+            string delta = "audio_delta_from=kokoro-v014\r\naudio_delta_asset=d.zip\r\naudio_delta_sha256="
+                           + ShaB.ToUpperInvariant() + "\r\naudio_delta_size=7\r\n";
+            ReleaseManifest md = ReleaseManifest.Parse(ManifestText(extra: delta));
+            Check(md.AudioDelta != null && md.AudioDelta.From == "kokoro-v014" && md.AudioDelta.Asset.Name == "d.zip"
+                  && md.AudioDelta.Asset.Sha256 == ShaB && md.AudioDelta.Asset.Size == 7 && md.AudioDeltaError == null,
+                  "변경분 해석 (sha 소문자화)");
+            Check(md.AudioDeltaApplies("kokoro-v014") && !md.AudioDeltaApplies("kokoro-v013")
+                  && !md.AudioDeltaApplies(null) && !md.AudioDeltaApplies(AudioPack.IncompletePrefix + "kokoro-v014"),
+                  "변경분은 표식이 이전 팩일 때만");
+            Check(md.AudioDownloadSize("kokoro-v014") == 7 && md.AudioDownloadSize("kokoro-v013") == 300
+                  && new UpdateCheck(md, "0.16.0", "kokoro-v014").AudioDownloadSize == 7,
+                  "받을 크기 = 변경분 / 전체");
+            Check(m.AudioDelta == null && m.AudioDeltaError == null, "변경분 없는 매니페스트");
+            foreach (var (bad, what) in new[]
+            {
+                (delta.Replace("audio_delta_size=7", "audio_delta_size=0"), "크기 0"),
+                (delta.Replace("audio_delta_asset=d.zip\r\n", ""), "asset 빠짐"),
+                (delta.Replace("d.zip", "p1.zip"), "asset이 팩 zip과 같음"),
+                (delta.Replace("d.zip", "../d.zip"), "asset 경로"),
+                (delta.Replace("kokoro-v014", "kokoro-v015"), "이전 팩 = 이 팩"),
+                (delta.Replace(ShaB.ToUpperInvariant(), "xyz"), "sha 형식"),
+            })
+            {
+                ReleaseManifest mb = ReleaseManifest.Parse(ManifestText(extra: bad));
+                Check(mb.AudioDelta == null && mb.AudioDeltaError != null && mb.AudioAssets.Count == 2,
+                      "틀린 변경분 무시 (" + what + ") — 매니페스트는 그대로");
+            }
+
             Throws(UpdateErrorKind.BadManifest, () => ReleaseManifest.Parse(
                 "<!DOCTYPE html><html><body>Sign in to Wi-Fi</body></html>"), "HTML 응답(포털)");
             Throws(UpdateErrorKind.BadManifest, () => ReleaseManifest.Parse(""), "빈 응답");
@@ -240,9 +274,16 @@ namespace TeamRadio56.Replay
                   "latest 매니페스트 URL");
             Check(svc.AssetUrl("v0.16.0", "a.zip")
                   == "https://github.com/hyungwookc07/teamradio56/releases/download/v0.16.0/a.zip", "자산 URL");
-            Check(new UpdateService(new FakeDownloader()).LatestManifestUrl
-                  == "https://github.com/hyungwookc07/teamradio56/releases/latest/download/teamradio56-release.txt",
-                  "기본 저장소 URL");
+            // 기본은 사이트 주소 — 사이트 워커가 같은 경로의 GitHub 릴리스로 넘긴다 (simrut public/_worker.js)
+            var site = new UpdateService(new FakeDownloader());
+            Check(site.LatestManifestUrl
+                  == "https://simracing-utils.pages.dev/nightshift/releases/latest/download/teamradio56-release.txt",
+                  "기본 확인 주소 = 사이트");
+            Check(site.AssetUrl("audio-kokoro-v017", "teamradio56_kokoro_v017_1of8.zip")
+                  == "https://simracing-utils.pages.dev/nightshift/releases/download/audio-kokoro-v017/teamradio56_kokoro_v017_1of8.zip",
+                  "사이트 주소의 자산 URL (음성 팩도 같은 길)");
+            Check(UpdateService.GitHubReleasesUrl == "https://github.com/hyungwookc07/teamradio56/releases",
+                  "파일이 있는 곳 = GitHub 릴리스");
         }
 
         // -- sha256 --------------------------------------------------------
@@ -555,6 +596,7 @@ namespace TeamRadio56.Replay
         {
             string dir = NewDir("cleanup");
             foreach (string f in new[] { CoreDll, CoreDll + ".old", SimHubDll + ".old3", CoreDll + ".old1",
+                                         LegacySimHub + ".old2",
                                          "Other.dll.old", "TeamRadio56.settings.txt", "TeamRadio56.Core.dll.older" })
                 File.WriteAllText(Path.Combine(dir, f), f);
             Directory.CreateDirectory(Path.Combine(dir, UpdateService.WorkDirName, "staging"));
@@ -562,9 +604,10 @@ namespace TeamRadio56.Replay
             var ops = new FaultyFileOps();
             ops.Locked.Add(Path.Combine(dir, CoreDll + ".old1"));
             int removed = UpdateService.CleanupOnStartup(dir, ops);
-            Check(removed == 2, ".old 2개 삭제 (실제 " + removed + ")");
-            Check(!File.Exists(Path.Combine(dir, CoreDll + ".old")) && !File.Exists(Path.Combine(dir, SimHubDll + ".old3")),
-                  ".old/.old3 삭제");
+            Check(removed == 3, ".old 3개 삭제 — 예전 이름(TeamRadio56.*) 것도 (실제 " + removed + ")");
+            Check(!File.Exists(Path.Combine(dir, CoreDll + ".old")) && !File.Exists(Path.Combine(dir, SimHubDll + ".old3"))
+                  && !File.Exists(Path.Combine(dir, LegacySimHub + ".old2")),
+                  ".old/.old3/예전 이름 .old2 삭제");
             Check(File.Exists(Path.Combine(dir, CoreDll + ".old1")), "잠긴 .old1은 남김 (예외 없음)");
             Check(File.Exists(Path.Combine(dir, CoreDll)) && File.Exists(Path.Combine(dir, "Other.dll.old"))
                   && File.Exists(Path.Combine(dir, "TeamRadio56.settings.txt"))
@@ -579,6 +622,54 @@ namespace TeamRadio56.Replay
             File.SetAttributes(ro, FileAttributes.ReadOnly);
             Check(UpdateService.CleanupOnStartup(dir) == 1 && !File.Exists(ro), "읽기 전용 .old 삭제");
             Check(UpdateService.CleanupOnStartup(Path.Combine(dir, "nope")) == 0, "없는 폴더도 예외 없음");
+        }
+
+        // -- 예전 이름 DLL ------------------------------------------------------
+
+        private static void LegacyRetire()
+        {
+            Check(PluginSwap.DllNames.SequenceEqual(new[] { CoreDll, SimHubDll }), "지금 DLL 이름 = Nightshift.Core/SimHub");
+            Check(PluginSwap.LegacyDllNames.SequenceEqual(new[] { LegacyCore, LegacySimHub }),
+                  "예전 이름 = TeamRadio56.Core/SimHub (옛 업데이터가 꺼내던 이름)");
+
+            // 손으로 Nightshift를 넣고 teamradio56 DLL이 남은 폴더 — 둘 다 .old로, Nightshift는 그대로
+            string dir = NewDir("legacy");
+            foreach (string f in new[] { CoreDll, SimHubDll, LegacyCore, LegacySimHub, "TeamRadio56.settings.txt" })
+                File.WriteAllText(Path.Combine(dir, f), f);
+            File.WriteAllText(Path.Combine(dir, LegacyCore + ".old"), "지난 업데이트 백업");
+            var ops = new FaultyFileOps();
+            ops.Locked.Add(Path.Combine(dir, LegacyCore + ".old"));   // 지울 수 없는 백업 → .old1로
+            int moved = UpdateService.RetireLegacyDlls(dir, Path.Combine(dir, SimHubDll), ops);
+            Check(moved == 2, "예전 이름 DLL 2개를 비킴 (실제 " + moved + ")");
+            Check(!File.Exists(Path.Combine(dir, LegacyCore)) && !File.Exists(Path.Combine(dir, LegacySimHub)),
+                  "예전 이름 DLL이 폴더에서 빠짐 (SimHub이 다음엔 안 띄움)");
+            Check(File.ReadAllText(Path.Combine(dir, LegacyCore + ".old1")) == LegacyCore
+                  && File.ReadAllText(Path.Combine(dir, LegacySimHub + ".old")) == LegacySimHub,
+                  "잠긴 .old는 피해 .old1 — 내용은 옛 DLL 그대로");
+            Check(File.Exists(Path.Combine(dir, CoreDll)) && File.Exists(Path.Combine(dir, SimHubDll))
+                  && File.Exists(Path.Combine(dir, "TeamRadio56.settings.txt")), "Nightshift DLL·설정 파일은 그대로");
+            Check(UpdateService.RetireLegacyDlls(dir, Path.Combine(dir, SimHubDll)) == 0, "두 번째 시작: 비킬 것 없음");
+            Check(UpdateService.CleanupOnStartup(dir) == 3 && !File.Exists(Path.Combine(dir, LegacyCore + ".old1")),
+                  "다음 시작의 정리가 비킨 것(.old·.old1)까지 지움");
+
+            // 지금 도는 플러그인 파일이 예전 이름이면(파일 이름을 되돌린 경우) 아무것도 안 건드림
+            dir = NewDir("legacy-self");
+            foreach (string f in new[] { LegacyCore, LegacySimHub })
+                File.WriteAllText(Path.Combine(dir, f), f);
+            Check(UpdateService.RetireLegacyDlls(dir, Path.Combine(dir, LegacySimHub)) == 0
+                  && File.Exists(Path.Combine(dir, LegacyCore)) && File.Exists(Path.Combine(dir, LegacySimHub)),
+                  "도는 파일이 예전 이름이면 그대로");
+
+            // 옮기기 실패는 예외 없이 건너뜀
+            dir = NewDir("legacy-locked");
+            File.WriteAllText(Path.Combine(dir, LegacyCore), "x");
+            File.WriteAllText(Path.Combine(dir, LegacySimHub), "y");
+            ops = new FaultyFileOps();
+            ops.Locked.Add(Path.Combine(dir, LegacyCore));
+            Check(UpdateService.RetireLegacyDlls(dir, Path.Combine(dir, SimHubDll), ops) == 1
+                  && File.Exists(Path.Combine(dir, LegacyCore)) && !File.Exists(Path.Combine(dir, LegacySimHub)),
+                  "옮기지 못한 것은 남기고 예외 없음");
+            Check(UpdateService.RetireLegacyDlls(Path.Combine(dir, "nope"), null) == 0, "없는 폴더도 예외 없음");
         }
 
         // -- 음성 팩 표식 ------------------------------------------------------
@@ -706,7 +797,215 @@ namespace TeamRadio56.Replay
                 CancellationToken.None), "팩 없는 매니페스트로 설치");
         }
 
+        // -- 음성 팩 변경분 설치 --------------------------------------------------
+
+        private static void AudioDeltaInstall()
+        {
+            // 새 팩 kokoro-v017 = 전체 zip 2개 (c1.wav가 새 클립) + kokoro-v016 사용자용 변경분 zip (c1만)
+            byte[] f1 = ZipBytes(("a1.wav", B("A1")), ("c1.wav", B("C1")));
+            byte[] f2 = ZipBytes(("b1.wav", B("B1")));
+            byte[] dz = ZipBytes(("c1.wav", B("C1")));
+            string tag = "audio-kokoro-v017";
+            string manifest(string deltaSha) =>
+                "format=1\nversion=0.21.0\ntag=v0.21.0\nplugin_asset=p.zip\nplugin_sha256=" + ShaA + "\n"
+                + "audio_pack=kokoro-v017\naudio_tag=" + tag + "\naudio_assets=k17_1of2.zip,k17_2of2.zip\n"
+                + "audio_sha256=" + Sha256Util.OfBytes(f1) + "," + Sha256Util.OfBytes(f2) + "\n"
+                + "audio_size=" + f1.Length + "," + f2.Length + "\n"
+                + "audio_delta_from=kokoro-v016\naudio_delta_asset=k17_from_k16.zip\n"
+                + "audio_delta_sha256=" + deltaSha + "\naudio_delta_size=" + dz.Length + "\n";
+            string uF1 = Base + "/download/" + tag + "/k17_1of2.zip";
+            string uF2 = Base + "/download/" + tag + "/k17_2of2.zip";
+            string uD = Base + "/download/" + tag + "/k17_from_k16.zip";
+            ReleaseManifest m = ReleaseManifest.Parse(manifest(Sha256Util.OfBytes(dz)));
+            Check(m.AudioDelta != null, "변경분 있는 매니페스트");
+
+            string v16Cache()
+            {
+                string c = NewDir("dcache");
+                File.WriteAllText(Path.Combine(c, "a1.wav"), "A1");
+                File.WriteAllText(Path.Combine(c, "b1.wav"), "B1");
+                AudioPack.WriteMarker(c, "kokoro-v016");
+                return c;
+            }
+
+            // 1) 이전 팩 사용자 → 변경분 zip 하나만
+            var dl = new FakeDownloader();
+            dl.Files[uF1] = f1;
+            dl.Files[uF2] = f2;
+            dl.Files[uD] = dz;
+            var svc = new UpdateService(dl, Base);
+            string cache = v16Cache();
+            string work = NewDir("dwork");
+            Check(new UpdateCheck(m, "0.21.0", AudioPack.Installed(cache)).AudioDownloadSize == dz.Length,
+                  "Check: 받을 크기 = 변경분");
+            var progress = new List<UpdateProgress>();
+            svc.InstallAudioPack(m, cache, work, progress.Add, CancellationToken.None);
+            Check(dl.Requests.SequenceEqual(new[] { uD }), "변경분만 받음 (" + string.Join(", ", dl.Requests) + ")");
+            Check(svc.LastAudioInstallWasDelta && svc.LastAudioDeltaFailure == null, "변경분 설치로 끝남");
+            Check(Text(Path.Combine(cache, "c1.wav")) == "C1" && Text(Path.Combine(cache, "a1.wav")) == "A1",
+                  "새 클립 풀림 · 기존 클립 그대로");
+            Check(AudioPack.Installed(cache) == "kokoro-v017" && !AudioPack.NeedsUpdate(m, cache), "표식 = 새 팩");
+            Check(!Directory.GetFiles(work, "*.zip").Any(), "받은 변경분 zip 정리");
+            Check(progress.Any(p => p.Stage == UpdateStage.Downloading && p.ItemCount == 1)
+                  && progress.Last().Stage == UpdateStage.Done, "변경분 진행률 (1/1) · 완료");
+
+            // 2) 다른 팩(이전 팩 아님) → 전체
+            dl.Requests.Clear();
+            string other = NewDir("dother");
+            AudioPack.WriteMarker(other, "kokoro-v015");
+            svc.InstallAudioPack(m, other, NewDir("dwork2"), null, CancellationToken.None);
+            Check(!dl.Requests.Contains(uD) && dl.Requests.Contains(uF1) && dl.Requests.Contains(uF2)
+                  && !svc.LastAudioInstallWasDelta && AudioPack.Installed(other) == "kokoro-v017",
+                  "다른 팩 사용자 → 전체 팩");
+
+            // 3) 중단된 설치(incomplete:…) → 전체
+            dl.Requests.Clear();
+            string broken = v16Cache();
+            AudioPack.WriteMarker(broken, AudioPack.IncompletePrefix + "kokoro-v017");
+            svc.InstallAudioPack(m, broken, NewDir("dwork3"), null, CancellationToken.None);
+            Check(!dl.Requests.Contains(uD) && dl.Requests.Contains(uF1), "미완료 표식 → 전체 팩");
+
+            // 4) 변경분 sha 불일치 → 전체 팩으로 넘어간다 (사유 남김)
+            ReleaseManifest badSha = ReleaseManifest.Parse(manifest(ShaB));
+            dl.Requests.Clear();
+            string c4 = v16Cache();
+            string w4 = NewDir("dwork4");
+            svc.InstallAudioPack(badSha, c4, w4, null, CancellationToken.None);
+            Check(dl.Requests.IndexOf(uD) == 0 && dl.Requests.Contains(uF1) && dl.Requests.Contains(uF2),
+                  "변경분 검증 실패 → 전체 팩 (" + string.Join(", ", dl.Requests) + ")");
+            Check(!svc.LastAudioInstallWasDelta && svc.LastAudioDeltaFailure != null
+                  && AudioPack.Installed(c4) == "kokoro-v017" && Text(Path.Combine(c4, "c1.wav")) == "C1",
+                  "넘어간 전체 설치 완료 · 사유 기록");
+            Check(!File.Exists(Path.Combine(w4, "k17_from_k16.zip")), "검증 실패한 변경분 zip 지움");
+
+            // 5) 변경분이 서버에 없음(404) → 전체 팩
+            var dl5 = new FakeDownloader();
+            dl5.Files[uF1] = f1;
+            dl5.Files[uF2] = f2;
+            var svc5 = new UpdateService(dl5, Base);
+            string c5 = v16Cache();
+            svc5.InstallAudioPack(m, c5, NewDir("dwork5"), null, CancellationToken.None);
+            Check(dl5.Requests.Contains(uD) && dl5.Requests.Contains(uF1) && AudioPack.Installed(c5) == "kokoro-v017",
+                  "변경분 404 → 전체 팩");
+
+            // 6) 변경분 zip이 규약 위반(zip-slip) → 밖에 쓰지 않고 전체 팩으로
+            byte[] slip = ZipBytes(("c1.wav", B("C1")), ("../escape.wav", B("x")));
+            var dl6 = new FakeDownloader();
+            dl6.Files[uF1] = f1;
+            dl6.Files[uF2] = f2;
+            dl6.Files[uD] = slip;
+            string c6 = v16Cache();
+            var svc6 = new UpdateService(dl6, Base);
+            svc6.InstallAudioPack(ReleaseManifest.Parse(manifest(Sha256Util.OfBytes(slip)).Replace(
+                "audio_delta_size=" + dz.Length, "audio_delta_size=" + slip.Length)), c6, NewDir("dwork6"), null,
+                CancellationToken.None);
+            Check(!File.Exists(Path.Combine(Path.GetDirectoryName(c6), "escape.wav")) && !svc6.LastAudioInstallWasDelta
+                  && AudioPack.Installed(c6) == "kokoro-v017", "변경분 zip-slip → 밖에 안 쓰고 전체 팩");
+
+            // 7) 취소는 전체 팩으로 넘어가지 않고 그대로 취소
+            var dl7 = new FakeDownloader();
+            dl7.Files[uD] = dz;
+            dl7.Files[uF1] = f1;
+            dl7.Files[uF2] = f2;
+            var cts = new CancellationTokenSource();
+            cts.Cancel();
+            string c7 = v16Cache();
+            Throws(UpdateErrorKind.Cancelled, () => new UpdateService(dl7, Base).InstallAudioPack(m, c7,
+                NewDir("dwork7"), null, cts.Token), "변경분 받기 전 취소");
+            Check(!dl7.Requests.Contains(uF1) && AudioPack.Installed(c7) == "kokoro-v016", "취소: 전체 팩 안 받음 · 표식 그대로");
+        }
+
         // -- 확인 주기 ---------------------------------------------------------
+
+        private static void VoicePacks()
+        {
+            TimeSpan wait = TimeSpan.FromSeconds(10);
+            string ShaC = new string('c', 64);
+            string ko = "audio_ko_m1_pack=supertonic3-ko-m1-v001\naudio_ko_m1_tag=audio-supertonic3-ko-m1-v001\n"
+                + "audio_ko_m1_assets=m1a.zip,m1b.zip\naudio_ko_m1_sha256=" + ShaB + "," + ShaC + "\n"
+                + "audio_ko_m1_size=10,20\n";
+            ReleaseManifest m = ReleaseManifest.Parse(ManifestText(extra: ko));
+            Check(m.Voice == "en-george" && m.AudioPack == "kokoro-v015" && m.AudioTotalSize == 300,
+                  "기본 = 영어 팩 (audio_* 키 — 예전 플러그인과 같은 값)");
+            ReleaseManifest m1 = m.ForVoice("ko-m1");
+            Check(m1.Voice == "ko-m1" && m1.AudioPack == "supertonic3-ko-m1-v001"
+                  && m1.AudioTag == "audio-supertonic3-ko-m1-v001" && m1.AudioAssets.Count == 2
+                  && m1.AudioAssets[1].Name == "m1b.zip" && m1.AudioAssets[1].Sha256 == ShaC
+                  && m1.AudioTotalSize == 30, "ko-m1 → audio_ko_m1_* 팩");
+            Check(m1.Version == m.Version && m1.PluginAsset == m.PluginAsset && m1.PluginSha256 == m.PluginSha256,
+                  "ForVoice: 플러그인 값은 그대로");
+            Check(m.AudioPack == "kokoro-v015", "ForVoice: 원본 매니페스트는 그대로");
+            ReleaseManifest f4 = m.ForVoice("ko-f4");
+            Check(!f4.HasAudioPack && f4.AudioAssets.Count == 0 && f4.AudioDelta == null,
+                  "매니페스트에 없는 목소리 → 팩 없음 (영어 팩을 대신 주지 않는다)");
+            Check(m.ForVoice("??").Voice == "en-george" && m.ForVoice(null).AudioPack == "kokoro-v015",
+                  "모르는 목소리 → 영어");
+            Check(string.Join(",", m.VoicesWithPack) == "en-george,ko-m1", "팩이 있는 목소리 목록");
+            ReleaseManifest onlyKo = ReleaseManifest.Parse(ManifestText(audio: "", extra: ko));
+            Check(!onlyKo.HasAudioPack && onlyKo.ForVoice("ko-m1").HasAudioPack,
+                  "영어 팩 없이 한국어 팩만 있는 릴리스");
+
+            // 변경분은 목소리별 — 영어 변경분이 한국어 팩에 새지 않는다
+            string enDelta = "audio_delta_from=kokoro-v014\naudio_delta_asset=en-d.zip\n"
+                + "audio_delta_sha256=" + ShaC + "\naudio_delta_size=5\n";
+            string koDelta = "audio_ko_m1_delta_from=supertonic3-ko-m1-v000\naudio_ko_m1_delta_asset=m1-d.zip\n"
+                + "audio_ko_m1_delta_sha256=" + ShaA + "\naudio_ko_m1_delta_size=3\n";
+            ReleaseManifest d = ReleaseManifest.Parse(ManifestText(extra: enDelta + ko + koDelta));
+            Check(d.AudioDelta != null && d.AudioDelta.Asset.Name == "en-d.zip", "영어 변경분");
+            ReleaseManifest dk = d.ForVoice("ko-m1");
+            Check(dk.AudioDelta != null && dk.AudioDelta.From == "supertonic3-ko-m1-v000"
+                  && dk.AudioDelta.Asset.Name == "m1-d.zip" && dk.AudioDownloadSize("supertonic3-ko-m1-v000") == 3
+                  && dk.AudioDownloadSize("kokoro-v014") == 30, "ko-m1 변경분은 ko-m1 이전 팩에만");
+            ReleaseManifest dkBad = ReleaseManifest.Parse(ManifestText(extra: ko
+                + "audio_ko_m1_delta_from=supertonic3-ko-m1-v000\n")).ForVoice("ko-m1");
+            Check(dkBad.AudioDelta == null && dkBad.AudioDeltaError != null
+                  && dkBad.AudioDeltaError.StartsWith("audio_ko_m1_delta_", StringComparison.Ordinal),
+                  "ko 변경분 키가 일부만 → 그 목소리 사유, 전체 팩으로");
+
+            Throws(UpdateErrorKind.BadManifest, () => ReleaseManifest.Parse(ManifestText(extra:
+                "audio_ko_m1_pack=x\naudio_ko_m1_tag=t\naudio_ko_m1_assets=a.zip\n")),
+                "ko 팩 sha256 없음 → 거부");
+            Throws(UpdateErrorKind.BadManifest, () => ReleaseManifest.Parse(ManifestText(extra:
+                "audio_ko_f4_pack=../x\n")), "ko 팩 ID 경로 문자 → 거부");
+
+            // 컨트롤러 — 확인은 그때의 목소리 팩으로, 확인 뒤 목소리를 바꾸면 설치 거부
+            byte[] enPack = ZipBytes(("en.wav", B("EN")));
+            byte[] koPack = ZipBytes(("ko.wav", B("KO")));
+            string manifest = "format=1\nversion=0.16.0\ntag=v0.16.0\n"
+                + "plugin_asset=teamradio56-plugin-0.16.0.zip\nplugin_sha256=" + ShaA + "\n"
+                + "audio_pack=kokoro-v016\naudio_tag=v0.16.0\naudio_assets=en.zip\n"
+                + "audio_sha256=" + Sha256Util.OfBytes(enPack) + "\naudio_size=" + enPack.Length + "\n"
+                + "audio_ko_m1_pack=supertonic3-ko-m1-v001\naudio_ko_m1_tag=audio-supertonic3-ko-m1-v001\n"
+                + "audio_ko_m1_assets=ko.zip\naudio_ko_m1_sha256=" + Sha256Util.OfBytes(koPack)
+                + "\naudio_ko_m1_size=" + koPack.Length + "\n";
+            var dl = new FakeDownloader();
+            dl.Files[Base + "/latest/download/teamradio56-release.txt"] = B(manifest);
+            dl.Files[Base + "/download/v0.16.0/en.zip"] = enPack;
+            dl.Files[Base + "/download/audio-supertonic3-ko-m1-v001/ko.zip"] = koPack;
+            string enCache = NewDir("voice-en"), koCache = enCache + "_ko_m1";
+            string voice = "ko-m1";
+            var ctl = new UpdateController(new UpdateService(dl, Base), "0.16.0", PluginDir(),
+                () => voice == "en-george" ? enCache : koCache, () => voice);
+            Check(ctl.StartCheck() && ctl.Wait(wait) && ctl.State.Check.Latest.Voice == "ko-m1"
+                  && ctl.State.Check.Latest.AudioPack == "supertonic3-ko-m1-v001"
+                  && ctl.State.Check.AudioUpdateAvailable && ctl.State.CanInstallAudio,
+                  "ko-m1로 확인 → 한국어 팩 업데이트 가능");
+            voice = "en-george";
+            Check(ctl.StartInstallAudio() && ctl.Wait(wait)
+                  && ctl.State.ErrorKind == UpdateErrorKind.VoiceChanged
+                  && !File.Exists(Path.Combine(enCache, "ko.wav")) && !Directory.Exists(koCache),
+                  "확인 뒤 목소리 변경 → 설치 거부 (영어 폴더에 한국어 팩을 풀지 않는다)");
+            voice = "ko-m1";
+            Check(ctl.StartCheck() && ctl.Wait(wait) && ctl.StartInstallAudio() && ctl.Wait(wait)
+                  && ctl.State.ErrorKind == null && ctl.State.AudioInstalledPack == "supertonic3-ko-m1-v001",
+                  "다시 확인 → 한국어 팩 설치");
+            Check(Text(Path.Combine(koCache, "ko.wav")) == "KO"
+                  && AudioPack.Installed(koCache) == "supertonic3-ko-m1-v001"
+                  && AudioPack.Installed(enCache) == null, "한국어 팩은 목소리 폴더에만");
+            voice = "en-george";
+            Check(ctl.StartCheck() && ctl.Wait(wait) && ctl.State.Check.Latest.AudioPack == "kokoro-v016"
+                  && ctl.State.Check.AudioUpdateAvailable, "영어로 돌아오면 영어 팩을 본다 (한국어 팩 설치와 무관)");
+        }
 
         private static void Schedule()
         {
@@ -913,7 +1212,14 @@ namespace TeamRadio56.Replay
                         lock (agents) agents.Add(ctx.Request.UserAgent ?? "");
                         string path = ctx.Request.Url.AbsolutePath;
                         HttpListenerResponse r = ctx.Response;
-                        if (path == "/latest/download/teamradio56-release.txt")
+                        if (path.StartsWith("/nightshift/releases/", StringComparison.Ordinal))
+                        {
+                            // 사이트 워커처럼 — 같은 경로의 "GitHub 릴리스"로 넘긴다 (거기서 다시 objects로)
+                            r.StatusCode = 302;
+                            r.RedirectLocation = prefix + path.Substring("/nightshift/releases/".Length);
+                            r.Close();
+                        }
+                        else if (path == "/latest/download/teamradio56-release.txt")
                         {
                             r.StatusCode = 302;
                             r.RedirectLocation = prefix + "objects/manifest";
@@ -972,6 +1278,17 @@ namespace TeamRadio56.Replay
                 Check(lastDone == blob.Length && lastTotal == blob.Length, "다운로드 진행률 끝값");
                 Check(!File.Exists(dest + ".part"), ".part 정리");
 
+                // 사이트 주소 → GitHub 릴리스 → 파일: 넘김 두 번 (기본 확인 주소가 사이트라 실제로 이 길이다)
+                text = http.DownloadText(root + "/nightshift/releases/latest/download/teamradio56-release.txt",
+                                         CancellationToken.None);
+                Check(text == "format=1\nversion=0.16.0\n", "사이트 주소 → GitHub → 매니페스트 (넘김 두 번)");
+                string viaSite = Path.Combine(dir, "site-blob.zip");
+                http.DownloadFile(root + "/nightshift/releases/download/v1/blob.zip", viaSite, null, CancellationToken.None);
+                Check(File.Exists(viaSite) && Sha256Util.OfFile(viaSite) == Sha256Util.OfBytes(blob),
+                      "사이트 주소 → GitHub → 자산 (넘김 두 번, 내용 일치)");
+                Throws(UpdateErrorKind.NotFound, () => http.DownloadText(root + "/nightshift/releases/missing",
+                    CancellationToken.None), "사이트 주소로 넘긴 곳이 404 → NotFound");
+
                 Throws(UpdateErrorKind.NotFound, () => http.DownloadFile(root + "/missing", Path.Combine(dir, "m.zip"),
                     null, CancellationToken.None), "HTTP 404");
                 Check(!File.Exists(Path.Combine(dir, "m.zip")) && !File.Exists(Path.Combine(dir, "m.zip.part")),
@@ -1004,76 +1321,6 @@ namespace TeamRadio56.Replay
             var offline = new HttpDownloader { UseSystemProxy = false, TimeoutMs = 5000 };
             Throws(UpdateErrorKind.Network, () => offline.DownloadText("http://127.0.0.1:" + port + "/x", CancellationToken.None),
                 "연결 거부");
-        }
-
-        // -- 가짜 구현 ---------------------------------------------------------
-
-        private sealed class FakeDownloader : IDownloader
-        {
-            public readonly Dictionary<string, byte[]> Files = new Dictionary<string, byte[]>();
-            public readonly List<string> Requests = new List<string>();
-            public bool FailAll;
-            /// <summary>설정하면 요청이 이 신호를 기다린다 — 작업 중 상태를 붙잡아 두는 용도.</summary>
-            public ManualResetEventSlim Gate;
-
-            private byte[] Get(string url, CancellationToken ct)
-            {
-                ct.ThrowIfCancellationRequested();
-                Gate?.Wait(ct);
-                Requests.Add(url);
-                if (FailAll)
-                    throw new UpdateException(UpdateErrorKind.Network, "오프라인 (가짜)");
-                if (!Files.TryGetValue(url, out byte[] data))
-                    throw new UpdateException(UpdateErrorKind.NotFound, "404 (가짜): " + url);
-                return data;
-            }
-
-            public string DownloadText(string url, CancellationToken ct) => Encoding.UTF8.GetString(Get(url, ct));
-
-            public void DownloadFile(string url, string destPath, Action<long, long> progress, CancellationToken ct)
-            {
-                byte[] data = Get(url, ct);
-                File.WriteAllBytes(destPath + ".part", data);
-                progress?.Invoke(data.Length / 2, data.Length);
-                progress?.Invoke(data.Length, data.Length);
-                if (File.Exists(destPath))
-                    File.Delete(destPath);
-                File.Move(destPath + ".part", destPath);
-            }
-        }
-
-        /// <summary>잠긴 파일(삭제·이동 불가)과 특정 이동 실패를 흉내 내는 파일 조작.</summary>
-        private sealed class FaultyFileOps : IFileOps
-        {
-            public readonly HashSet<string> Locked = new HashSet<string>();
-            public Func<string, bool> FailMoveTo = _ => false;
-            public bool Denied;
-            public int Moves;
-
-            public bool Exists(string path) => File.Exists(path);
-
-            public void Move(string src, string dst)
-            {
-                Moves++;
-                if (FailMoveTo(dst))
-                {
-                    if (Denied)
-                        throw new UnauthorizedAccessException("가짜 권한 없음: " + dst);
-                    throw new IOException("가짜 이동 실패: " + dst);
-                }
-                if (Locked.Contains(src))
-                    throw new IOException("가짜 잠금: " + src);
-                File.Move(src, dst);
-            }
-
-            public void Delete(string path)
-            {
-                if (Locked.Contains(path))
-                    throw new IOException("가짜 잠금: " + path);
-                File.Delete(path);
-            }
-
-            public string[] List(string dir) => Directory.GetFiles(dir);
         }
     }
 }

@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
     <LangVersion>latest</LangVersion>
-    <AssemblyName>TeamRadio56.SimHub</AssemblyName>
+    <AssemblyName>Nightshift.SimHub</AssemblyName>
     <RootNamespace>TeamRadio56.SimHub</RootNamespace>
     <Version>0.8.0</Version>
     <!-- SimHub 설치 경로. 다르면 빌드 시 지정:

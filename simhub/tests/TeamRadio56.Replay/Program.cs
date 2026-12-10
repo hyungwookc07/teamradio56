@@ -20,6 +20,9 @@ namespace TeamRadio56.Replay
     /// </summary>
     public static class Program
     {
+        /// <summary>--voice로 정한 클립 키 목소리 (파일명 덤프·실캐시 확인) — 기본 kokoro bm_george.</summary>
+        private static string _keyVoice = VoiceCache.DefaultVoice;
+
         public static int Main(string[] args)
         {
             string replayPath = null;
@@ -45,14 +48,26 @@ namespace TeamRadio56.Replay
                     raceEndTracePath = args[++i];
                 else if (args[i] == "--lang" && i + 1 < args.Length)
                 {
-                    // 플러그인 무전은 영어 고정 — 옛 스크립트가 C# en을 파이썬 ko와 대조하지 않게 거부
+                    // 무전 언어 (en | ko) — 엔진·멘트 풀을 만들기 전에 정한다 (파이썬 --lang)
                     string lang = args[++i];
-                    if (lang != "en")
+                    if (lang != "en" && lang != "ko")
                     {
-                        Console.Error.WriteLine("--lang " + lang + ": C# 엔진은 영어 무전만 — "
-                                                + "한국어 무전은 파이썬 단독 앱에만 있습니다");
+                        Console.Error.WriteLine("--lang " + lang + ": en 또는 ko");
                         return 2;
                     }
+                    Messages.SetLanguage(lang);
+                }
+                else if (args[i] == "--voice" && i + 1 < args.Length)
+                {
+                    // 무전 목소리 (en-george | ko-m1 | ko-f4) — 언어와 팩 파일명 키 (dump_pregen.py --voice)
+                    RadioVoiceInfo v = RadioVoices.Find(args[++i]);
+                    if (v == null)
+                    {
+                        Console.Error.WriteLine("--voice " + args[i] + ": 모르는 목소리");
+                        return 2;
+                    }
+                    Messages.SetLanguage(v.Lang);
+                    _keyVoice = v.KeyVoice;
                 }
                 else if (args[i] == "--dump-pregen")
                     dumpPregen = true;
@@ -76,6 +91,10 @@ namespace TeamRadio56.Replay
                     return IRacingSelfTest.Run();
                 else if (args[i] == "--settings-selftest")
                     return SettingsSelfTest.Run();
+                else if (args[i] == "--dash-selftest")
+                    return DashSelfTest.Run(i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[i + 1] : null);
+                else if (args[i] == "--data-selftest")
+                    return DataSelfTest.Run(i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[i + 1] : null);
                 else if (args[i] == "--lmu-native-dump" && i + 1 < args.Length)
                     return LmuNativeSelfTest.DumpNative(args[i + 1], ArgValue(args, "--extended"), FindOut(args));
                 else if (args[i] == "--rf2-dump" && i + 2 < args.Length)
@@ -86,9 +105,10 @@ namespace TeamRadio56.Replay
                 else if (args[i] == "--release-check" && i + 1 < args.Length)
                     return ReleaseCheck.Run(args[++i],
                         ArgValue(args, "--plugin-source")
-                            ?? "simhub/src/TeamRadio56.SimHub/TeamRadio56Plugin.cs",
+                            ?? "simhub/src/TeamRadio56.SimHub/Nightshift.cs",
                         ArgValue(args, "--manifest"),
-                        ArgValue(args, "--audio-dir"));
+                        ArgValue(args, "--audio-dir"),
+                        ArgValue(args, "--voice-dir"));
                 else if (args[i] == "--coverage")
                     coverage = true;
                 else if (args[i] == "--dump-sentences")
@@ -129,12 +149,13 @@ namespace TeamRadio56.Replay
                     + " | --fuzz-eval <cases.jsonl> [--out f]"
                     + " | --class-check <classes_in.tsv> [--out f]"
                     + " | --update-selftest | --voice-selftest | --settings-selftest | --iracing-selftest"
+                    + " | --data-selftest [리플레이 폴더] | --dash-selftest [목록 사본]"
                     + " | --dump-voice-table [--out f] | --pack-state-check <폴더>"
                     + " | --lmu-native-dump <native.bin> [--extended ext.bin] [--out f]"
                     + " | --rf2-dump <scoring.bin> <telemetry.bin> [--extended ext.bin] [--out f]"
                     + " | --lmu-native-selftest <native.bin> [--extended ext.bin]"
-                    + " | --release-check <audio_pack.txt> [--plugin-source f] [--manifest f [--audio-dir d]]"
-                    + "  (무전은 영어 고정 — --lang은 en만 받는다)");
+                    + " | --release-check <audio_pack.txt> [--plugin-source f] [--manifest f [--audio-dir d] [--voice-dir d]]"
+                    + "  [--lang en|ko] [--voice en-george|ko-m1|ko-f4] — 언어·목소리는 다른 인자보다 앞에");
                 return 2;
             }
 
@@ -356,7 +377,7 @@ namespace TeamRadio56.Replay
             foreach (KeyValuePair<string, string> item
                      in TeamRadio56.Core.Logic.PregenTexts.Enumerate(pool))
             {
-                set.Add(item.Key + "\t" + VoiceCache.WholeFileName(item.Value, item.Key)
+                set.Add(item.Key + "\t" + VoiceCache.WholeFileName(item.Value, item.Key, _keyVoice)
                         + "\t" + item.Value);
             }
             TextWriter writer = outPath != null
@@ -384,7 +405,7 @@ namespace TeamRadio56.Replay
                      in PregenSentences.Enumerate(maxTier))
             {
                 set.Add(segNames
-                    ? item.Key + "\t" + VoiceCache.SegmentFileName(item.Value, item.Key)
+                    ? item.Key + "\t" + VoiceCache.SegmentFileName(item.Value, item.Key, _keyVoice)
                       + "\t" + item.Value
                     : item.Key + "\t" + item.Value);
             }
@@ -436,7 +457,7 @@ namespace TeamRadio56.Replay
         /// </summary>
         private static int CheckCache(string cacheDir, int maxTier)
         {
-            var cache = new VoiceCache(cacheDir);
+            var cache = new VoiceCache(cacheDir, _keyVoice);
             if (!cache.Available)
             {
                 Console.Error.WriteLine("캐시 폴더가 없습니다: " + cacheDir);
@@ -482,7 +503,7 @@ namespace TeamRadio56.Replay
             {
                 segTotal++;
                 if (File.Exists(Path.Combine(cacheDir,
-                        VoiceCache.SegmentFileName(item.Value, item.Key))))
+                        VoiceCache.SegmentFileName(item.Value, item.Key, _keyVoice))))
                 {
                     segHit++;
                 }

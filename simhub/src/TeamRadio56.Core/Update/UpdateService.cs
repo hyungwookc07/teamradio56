@@ -39,6 +39,12 @@ namespace TeamRadio56.Core.Update
         public string InstalledAudioPack { get; }
         public bool AudioUpdateAvailable { get; }
 
+        /// <summary>음성 팩 업데이트로 받을 크기 — 이전 팩이 설치돼 있으면 변경분 zip 크기 (모르면 -1).</summary>
+        public long AudioDownloadSize
+        {
+            get { return Latest.AudioDownloadSize(InstalledAudioPack); }
+        }
+
         public UpdateCheck(ReleaseManifest latest, string currentVersion, string installedPack)
         {
             Latest = latest;
@@ -56,7 +62,16 @@ namespace TeamRadio56.Core.Update
     /// </summary>
     public sealed class UpdateService
     {
-        public const string DefaultReleasesUrl = "https://github.com/hyungwookc07/teamradio56/releases";
+        /// <summary>
+        /// 업데이트 확인 주소 — simrut 사이트. 사이트 워커가 같은 경로의 GitHub 릴리스
+        /// (<see cref="GitHubReleasesUrl"/>)로 302 넘겨준다: 파일은 GitHub 에 두고(백신 검사·빌드 출처 증명,
+        /// 음성 팩은 사이트의 파일 크기 한도를 넘는다) 사용자와 플러그인은 사이트 주소만 쓴다
+        /// (docs/NIGHTSHIFT.md "배포"). 이 주소를 바꾸면 게시 preflight 가 새 주소에서 최신 매니페스트가
+        /// 나오는지 확인한다 — 사이트에 경로가 없으면 그 버전은 업데이트를 영영 못 받는다.
+        /// </summary>
+        public const string DefaultReleasesUrl = "https://simracing-utils.pages.dev/nightshift/releases";
+        /// <summary>파일이 실제로 있는 곳 — 사이트가 넘겨주는 대상.</summary>
+        public const string GitHubReleasesUrl = "https://github.com/hyungwookc07/teamradio56/releases";
         public const string WorkDirName = "teamradio56_update";
         public static readonly TimeSpan CheckInterval = TimeSpan.FromDays(1);
 
@@ -93,7 +108,13 @@ namespace TeamRadio56.Core.Update
 
         public UpdateCheck Check(string currentVersion, string cacheDir, CancellationToken ct)
         {
-            ReleaseManifest m = FetchLatest(ct);
+            return Check(currentVersion, cacheDir, null, ct);
+        }
+
+        /// <summary>확인 — 음성 팩은 목소리 voiceId의 팩으로 본다 (null이면 영어 기본 목소리).</summary>
+        public UpdateCheck Check(string currentVersion, string cacheDir, string voiceId, CancellationToken ct)
+        {
+            ReleaseManifest m = FetchLatest(ct).ForVoice(voiceId);
             string installed = null;
             try
             {
@@ -156,11 +177,76 @@ namespace TeamRadio56.Core.Update
         /// <summary>
         /// 음성 팩 설치: 전부 받고 검증한 뒤에 풀고, 표식은 마지막에 쓴다.
         /// 이미 받아 둔 zip이 sha와 맞으면 다시 받지 않는다 (재시도 시 이어받기 대용).
+        /// 설치된 팩이 매니페스트 변경분의 이전 팩이면 변경분 zip 하나만 받는다 — 그 길이 실패하면
+        /// (없음·검증·풀기) 전체 팩으로 다시 한다. 취소는 그대로 취소다.
         /// </summary>
         public void InstallAudioPack(ReleaseManifest m, string cacheDir, string workDir,
                                      Action<UpdateProgress> progress, CancellationToken ct)
         {
-            Guard("음성 팩 업데이트", () => InstallAudioPackCore(m, cacheDir, workDir, progress, ct));
+            Guard("음성 팩 업데이트", () =>
+            {
+                if (m.HasAudioPack && TryInstallAudioDelta(m, cacheDir, workDir, progress, ct))
+                    return;
+                InstallAudioPackCore(m, cacheDir, workDir, progress, ct);
+            });
+        }
+
+        /// <summary>마지막 음성 팩 설치가 변경분으로 끝났나 (진단·테스트용).</summary>
+        public bool LastAudioInstallWasDelta { get; private set; }
+
+        /// <summary>마지막 변경분 시도가 실패해 전체 팩으로 넘어간 사유 (없으면 null).</summary>
+        public string LastAudioDeltaFailure { get; private set; }
+
+        private bool TryInstallAudioDelta(ReleaseManifest m, string cacheDir, string workDir,
+                                          Action<UpdateProgress> progress, CancellationToken ct)
+        {
+            LastAudioInstallWasDelta = false;
+            LastAudioDeltaFailure = null;
+            string installed;
+            try
+            {
+                installed = AudioPack.Installed(cacheDir);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+            if (!m.AudioDeltaApplies(installed))
+                return false;
+            AudioAsset a = m.AudioDelta.Asset;
+            string zip = Path.Combine(workDir, a.Name);
+            try
+            {
+                Guard("작업 폴더 준비", () => Directory.CreateDirectory(workDir));
+                ProbeWritable(cacheDir);
+                FetchVerified(AssetUrl(m.AudioTag, a.Name), zip, a.Sha256, a.Name, 1, 1, progress, ct);
+                ct.ThrowIfCancellationRequested();
+                // 풀다 멈추면 표식이 incomplete:<새 팩> — 다음엔 변경분이 안 맞아 전체 팩을 받는다
+                Guard("음성 팩 표식", () => AudioPack.WriteMarker(cacheDir, AudioPack.IncompletePrefix + m.AudioPack));
+                progress?.Invoke(new UpdateProgress(UpdateStage.Extracting, 1, 1, a.Name, 0, -1));
+                Guard("음성 팩 변경분 풀기", () => SafeZip.ExtractRootFiles(zip, cacheDir, ".wav",
+                    (done, total) => progress?.Invoke(
+                        new UpdateProgress(UpdateStage.Extracting, 1, 1, a.Name, done, total))));
+                Guard("음성 팩 표식", () => AudioPack.WriteMarker(cacheDir, m.AudioPack));
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (UpdateException ex) when (ex.Kind == UpdateErrorKind.Cancelled)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                LastAudioDeltaFailure = ex.Message;
+                TryDeleteFile(zip);
+                return false;
+            }
+            TryDeleteFile(zip);
+            LastAudioInstallWasDelta = true;
+            progress?.Invoke(new UpdateProgress(UpdateStage.Done, 1, 1, m.AudioPack, 1, 1));
+            return true;
         }
 
         private void InstallAudioPackCore(ReleaseManifest m, string cacheDir, string workDir,
@@ -285,6 +371,13 @@ namespace TeamRadio56.Core.Update
             TryDeleteDir(DefaultWorkDir(pluginDir));
             return removed;
         }
+
+        /// <summary>
+        /// 플러그인 Init에서 호출 (CleanupOnStartup 뒤): 예전 이름의 DLL(TeamRadio56.*.dll)을 .old로 비켜 둔다.
+        /// 0보다 크면 이번 SimHub 실행에는 옛 플러그인도 떠 있다 — SimHub을 다시 시작해야 한다.
+        /// </summary>
+        public static int RetireLegacyDlls(string pluginDir, string runningFile, IFileOps ops = null)
+            => PluginSwap.RetireLegacy(pluginDir, runningFile, ops ?? RealFileOps.Instance);
 
         /// <summary>마지막 확인(왕복 형식 문자열)에서 하루 지났으면 true. 해석 불가·미래 시각도 true.</summary>
         public static bool IsCheckDue(string lastCheck, DateTime nowUtc)

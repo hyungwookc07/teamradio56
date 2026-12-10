@@ -3,25 +3,50 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using TeamRadio56.Core.Telemetry;
 
 namespace TeamRadio56.Core.Logic
 {
     /// <summary>
-    /// messages.py 포팅 — 발화 문장 테이블(en)과 슬롯 헬퍼.
+    /// messages.py 포팅 — 발화 문장 언어 테이블(en/ko)과 슬롯 헬퍼.
     /// 멘트 풀(PhraseLines) 밖에서 분석기/브리핑/렌더러가 직접 조립하는
-    /// 모든 문장이 여기를 거친다. 플러그인 무전은 영어 고정 — 한국어 테이블은
-    /// 파이썬 단독 앱(messages.py)에만 있다.
+    /// 모든 문장이 여기를 거친다. 한국어 표(Ko·VariantTableKo·표시 이름)는
+    /// tools/gen_csharp_phrases.py가 messages.py에서 구운 Messages.Ko.Generated.cs.
     ///
     /// 규칙 (messages.py와 동일):
+    ///   - 키가 ko에 없으면 en으로 폴백.
     ///   - 템플릿은 파이썬 포맷 자리표를 그대로 쓴다 ({mm:.0f} 등) —
     ///     테이블을 messages.py와 눈으로 diff할 수 있게 하기 위함.
-    ///   - 리플레이 회귀가 en 문장을 파이썬과 대조하므로 문장을 바꾸면
+    ///   - 리플레이 회귀가 en/ko 문장을 파이썬과 대조하므로 문장을 바꾸면
     ///     messages.py와 함께 바꿔야 한다 (그리고 음성 팩을 다시 렌더한다).
-    ///   - 표시용 헬퍼(WheelDisplay 등)는 en에선 그대로 돌려주지만, 분석기 호출부가
-    ///     messages.py와 1:1로 보이게 남겨 둔다.
+    ///   - 언어는 엔진을 만들기 전에 한 번 정한다 (SetLanguage — 무전 목소리가 정한다).
     /// </summary>
-    public static class Messages
+    public static partial class Messages
     {
+        private static volatile string _lang = "en";
+
+        /// <summary>지금 무전 언어 — "en" | "ko".</summary>
+        public static string Lang
+        {
+            get { return _lang; }
+        }
+
+        public static bool IsKo
+        {
+            get { return _lang == "ko"; }
+        }
+
+        /// <summary>messages.set_language — "ko…"면 ko, 아니면 en.</summary>
+        public static void SetLanguage(string lang)
+        {
+            _lang = IsKoLanguage(lang) ? "ko" : "en";
+        }
+
+        /// <summary>언어 값이 한국어인가 ("ko", "ko-KR" …) — 파이썬 lang.startswith("ko").</summary>
+        public static bool IsKoLanguage(string lang)
+        {
+            return lang != null && lang.ToLowerInvariant().StartsWith("ko", StringComparison.Ordinal);
+        }
 
         public static string Get(string key)
         {
@@ -36,6 +61,9 @@ namespace TeamRadio56.Core.Logic
 
         private static string Template(string key)
         {
+            string tpl;
+            if (IsKo && Ko.TryGetValue(key, out tpl))
+                return tpl;
             return En[key];
         }
 
@@ -168,17 +196,23 @@ namespace TeamRadio56.Core.Logic
 
         public static string WheelName(int i)
         {
-            return WheelsEn[i];
+            return (IsKo ? WheelsKo : WheelsEn)[i];
         }
 
         /// <summary>내부(영문) 휠 이름 → 표시 이름 (en은 그대로). 데이터엔 항상 영문 저장.</summary>
         public static string WheelDisplay(string nameEn)
         {
-            return nameEn;
+            if (!IsKo)
+                return nameEn;
+            int idx = Array.IndexOf(WheelsEn, nameEn);
+            return idx >= 0 ? WheelsKo[idx] : nameEn;
         }
 
         public static string ZoneDisplay(string zone)
         {
+            string ko;
+            if (IsKo && zone != null && ZonesKo.TryGetValue(zone, out ko))
+                return ko;
             return zone;
         }
 
@@ -188,7 +222,18 @@ namespace TeamRadio56.Core.Logic
         /// </summary>
         public static string ClassDisplay(string cls)
         {
-            return VehicleClass.Display(cls);
+            if (!IsKo)
+                return VehicleClass.Display(cls);
+            string ko;
+            return ClassDisplayKo.TryGetValue(VehicleClass.Family(cls), out ko) ? ko : "";
+        }
+
+        /// <summary>지금 언어의 클래스 호칭 전부 (정의 순서) — 사전 생성 열거용 (FAMILY_DISPLAY[lang].values()).</summary>
+        public static string[] AllClassDisplays()
+        {
+            if (!IsKo)
+                return VehicleClass.AllDisplays;
+            return new List<string>(ClassDisplayKo.Values).ToArray();
         }
 
         /// <summary>다중 차량 종합의 차 이름 — 모르는 클래스는 중립어 "car" (messages.multi_class_name).</summary>
@@ -198,52 +243,69 @@ namespace TeamRadio56.Core.Logic
             return d.Length > 0 ? d : Get("multi_car");
         }
 
-        /// <summary>traffic_approach 풀의 {gap} 슬롯 — "N second(s)".</summary>
+        /// <summary>traffic_approach 풀의 {gap} 슬롯 — en "N second(s)", ko 숫자.</summary>
         public static string GapSlot(int gapSec)
         {
+            if (IsKo)
+                return gapSec.ToString(CultureInfo.InvariantCulture);
             return gapSec + " second" + (gapSec > 1 ? "s" : "");
         }
 
         /// <summary>side_clear 풀의 {side} 슬롯.</summary>
         public static string SideSlot(string side)
         {
+            string ko;
+            if (IsKo && side != null && SidesKo.TryGetValue(side, out ko))
+                return ko;
             return side;
         }
 
         public static string PenaltyKindDisplay(string kind)
         {
+            string ko;
+            if (IsKo && kind != null && PenaltyKindKo.TryGetValue(kind, out ko))
+                return ko;
             return kind;
         }
 
         public static string PenaltyReasonDisplay(string reason)
         {
+            string ko;
+            if (IsKo && reason != null && PenaltyReasonKo.TryGetValue(reason, out ko))
+                return ko;
             return reason;
         }
 
-        /// <summary>messages.py laps_text — "1 lap"/"3 laps".</summary>
+        /// <summary>messages.py laps_text — "1 lap"/"3 laps"/"3랩".</summary>
         public static string LapsText(double n)
         {
             int i = (int)Math.Round(n, MidpointRounding.ToEven);
+            if (IsKo)
+                return i.ToString(CultureInfo.InvariantCulture) + "랩";
             return i + " lap" + (i != 1 ? "s" : "");
         }
 
-        /// <summary>연료 풀의 {fuel_laps} 슬롯 — 단위 포함.</summary>
+        /// <summary>연료 풀의 {fuel_laps} 슬롯 — en 단위 포함, ko 숫자만 (풀에 '랩'이 있다).</summary>
         public static string FuelSlot(int n)
         {
+            if (IsKo)
+                return n.ToString(CultureInfo.InvariantCulture);
             return LapsText(n);
         }
 
-        /// <summary>messages.py seconds_text — "2.4 seconds"/"1 second".</summary>
+        /// <summary>messages.py seconds_text — "2.4 seconds"/"1 second"/"2.4초".</summary>
         public static string SecondsText(double sec)
         {
             string v = sec < 10 ? PyFixed(sec, 1) : PyFixed(sec, 0);
             if (v.EndsWith(".0"))
                 v = v.Substring(0, v.Length - 2);
+            if (IsKo)
+                return v + "초";
             return v == "1" ? "1 second" : v + " seconds";
         }
 
         /// <summary>
-        /// messages.py fmt_laptime — "2 oh 1.8". 0.1초로 먼저 반올림한 뒤
+        /// messages.py fmt_laptime — "2 oh 1.8" / "2분 1.8초". 0.1초로 먼저 반올림한 뒤
         /// 분/초로 나눈다 (59.96초가 "1 60.0"이 되지 않게).
         /// </summary>
         public static string FmtLaptime(double sec)
@@ -254,6 +316,8 @@ namespace TeamRadio56.Core.Logic
             string sTxt = (r / 10).ToString(CultureInfo.InvariantCulture) + "."
                           + (r % 10).ToString(CultureInfo.InvariantCulture);
             string mTxt = m.ToString(CultureInfo.InvariantCulture);
+            if (IsKo)
+                return m >= 1 ? mTxt + "분 " + sTxt + "초" : sTxt + "초";
             if (m >= 1)
             {
                 // "2 01.8"은 TTS가 201.8로 읽는다 — 엔지니어식 "two oh one point eight"
@@ -290,19 +354,21 @@ namespace TeamRadio56.Core.Logic
             return result;
         }
 
-        /// <summary>messages.py and_list — "a and b"/"a, b and c".</summary>
+        /// <summary>messages.py and_list — en "a and b"/"a, b and c", ko "a/b".</summary>
         public static string AndList(IList<string> items)
         {
-            if (items.Count < 2)
+            if (IsKo || items.Count < 2)
                 return string.Join("/", items);
             var head = new List<string>(items);
             head.RemoveAt(head.Count - 1);
             return string.Join(", ", head) + " and " + items[items.Count - 1];
         }
 
-        /// <summary>messages.py join_problems — 문제당 한 문장(첫 글자 대문자).</summary>
+        /// <summary>messages.py join_problems — 문제당 한 문장 (en은 첫 글자 대문자).</summary>
         public static string JoinProblems(IList<string> problems)
         {
+            if (IsKo)
+                return string.Join(". ", problems);
             var parts = new List<string>(problems.Count);
             foreach (string p in problems)
             {
@@ -381,21 +447,32 @@ namespace TeamRadio56.Core.Logic
 
         // 정적 필드는 선언 순서대로 초기화된다 — 아래 VariantTable보다 먼저 만들지 않게 지연 생성
         private static Dictionary<string, string[]> _variants;
+        private static Dictionary<string, string[]> _variantsKo;
 
+        /// <summary>지금 언어의 변형 표 — ko에 없는 그룹은 en (messages.variants).</summary>
         private static Dictionary<string, string[]> Variants
         {
-            get { return _variants ?? (_variants = BuildVariants()); }
+            get
+            {
+                Dictionary<string, string[]> en = _variants ?? (_variants = BuildVariants(VariantTable, null));
+                if (!IsKo)
+                    return en;
+                return _variantsKo ?? (_variantsKo = BuildVariants(VariantTableKo, en));
+            }
         }
 
-        private static Dictionary<string, string[]> BuildVariants()
+        private static Dictionary<string, string[]> BuildVariants(
+            KeyValuePair<string, string[]>[] table, Dictionary<string, string[]> fallback)
         {
-            var d = new Dictionary<string, string[]>(StringComparer.Ordinal);
-            foreach (KeyValuePair<string, string[]> kv in VariantTable)
-                d.Add(kv.Key, kv.Value);
+            var d = fallback != null
+                ? new Dictionary<string, string[]>(fallback, StringComparer.Ordinal)
+                : new Dictionary<string, string[]>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, string[]> kv in table)
+                d[kv.Key] = kv.Value;
             return d;
         }
 
-        /// <summary>변형 그룹 키 전체 (정의 순서) — 사전 생성 열거용 (messages.variant_keys).</summary>
+        /// <summary>변형 그룹 키 전체 (en 정의 순서) — 사전 생성 열거용 (messages.variant_keys).</summary>
         public static IEnumerable<string> VariantKeys()
         {
             foreach (KeyValuePair<string, string[]> kv in VariantTable)
@@ -440,6 +517,8 @@ namespace TeamRadio56.Core.Logic
         /// <summary>레이스 요약의 {nth} 슬롯 — 2·3만 말한다 (messages.ordinal_word).</summary>
         public static string OrdinalWord(int n)
         {
+            if (IsKo)
+                return n == 2 ? "2위" : n == 3 ? "3위" : "";
             return n == 2 ? "second" : n == 3 ? "third" : "";
         }
 

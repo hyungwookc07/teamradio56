@@ -25,10 +25,10 @@ echo "▶ 플러그인 빌드 (스텁 참조)"
 dotnet build src/TeamRadio56.SimHub/TeamRadio56.SimHub.csproj -c Release -v q --nologo \
     -p:SimHubPath="$STUBOUT"
 
-# 경량 플러그인 — 무전은 내장 엔진 + 영어 + kokoro 음성 팩 한 목소리뿐이다. 빠진 기능
-# (파이썬 엔진 모드, edge 온라인 TTS·mp3 재생, Windows 음성, 목소리 섞임, 한국어 무전)이
-# 되살아나면 여기서 멈춘다. 되살리려면 이 목록과 문서를 함께 고친다.
-REMOVED='System\.Speech|System\.Management|EdgeTts|ClientWebSocket|MediaPlayer|TeamRadio56\.Core\.Engine|VoiceKind|IFallbackSpeaker|Messages\.IsKo|SetLanguage|PhraseLines\.Ko\b|TrackNamesEn|KnownTrackEn|BriefingPackOnly'
+# 경량 플러그인 — 무전은 내장 엔진 + 사전 렌더한 음성 팩뿐이다 (목소리는 고른 팩 하나: 영어 kokoro
+# 또는 한국어 supertonic3 남·여). 빠진 기능(파이썬 엔진 모드, edge 온라인 TTS·mp3 재생, Windows 음성,
+# 목소리 섞임)이 되살아나면 여기서 멈춘다. 되살리려면 이 목록과 문서를 함께 고친다.
+REMOVED='System\.Speech|System\.Management|EdgeTts|ClientWebSocket|MediaPlayer|TeamRadio56\.Core\.Engine|VoiceKind|IFallbackSpeaker|TrackNamesEn|KnownTrackEn|BriefingPackOnly'
 LEFTOVERS=$(grep -rnE "$REMOVED" src --include=*.cs --include=*.csproj | grep -v '/bin/\|/obj/' || true)
 if [ -n "$LEFTOVERS" ]; then
     echo "❌ 경량 플러그인에서 뺀 기능이 다시 들어왔습니다:"
@@ -57,7 +57,7 @@ bad = []
 if set(k) != set(e):
     bad.append("ko/en 키가 다름: " + ", ".join(sorted(set(k) ^ set(e))))
 ui = read("src/TeamRadio56.SimHub/SettingsControl.cs")
-code = ui + read("src/TeamRadio56.SimHub/TeamRadio56Plugin.cs")
+code = ui + read("src/TeamRadio56.SimHub/Nightshift.cs")
 used = set(re.findall(r'\bL\("([^"]+)"\)', code))
 # 데이터 원천 줄의 키는 Core가 고른다 (TelemetrySource.StatusLineKeys → SettingsControl이 L(key))
 used |= set(re.findall(r'"(src_[a-z0-9_]+)"', read("src/TeamRadio56.Core/Telemetry/TelemetrySource.cs")))
@@ -70,6 +70,8 @@ notes = [n.replace("-", "_") for n in
          re.findall(r'const string Note\w+ = "([^"]+)"', read(core + "Logic/VoicePolicy.cs"))]
 chatter = re.findall(r'"([^"]+)"', re.search(r"ChatterChoices = \{([^}]*)\}",
                                              read(core + "Config/PluginSettings.cs")).group(1))
+# 무전 목소리 ID — RadioVoices.All의 new RadioVoiceInfo("id", …) (설정 화면 목록 · 엔진 상태 줄)
+voice_ids = re.findall(r'new RadioVoiceInfo\("([^"]+)"', read(core + "Logic/RadioVoices.cs"))
 def blank(m):
     return re.sub(r"[^\n]", " ", m.group(0))
 # 문자열·문자·주석 속 괄호에 속지 않게 같은 길이 공백으로 지운 사본에서 괄호를 센다
@@ -107,14 +109,21 @@ def guarded_out(marker, enum_name):
     return out or set()
 activities = enum("Update/UpdateController.cs", "UpdateActivity")
 errors = enum("Update/UpdateException.cs", "UpdateErrorKind")
-if not (notes and chatter and activities and errors):
-    bad.append("동적 키의 원천(VoicePolicy.Note*, ChatterChoices, UpdateActivity, UpdateErrorKind)을 못 읽음")
+if not (notes and chatter and activities and errors and voice_ids):
+    bad.append("동적 키의 원천(VoicePolicy.Note*, ChatterChoices, UpdateActivity, UpdateErrorKind, "
+               "RadioVoices)을 못 읽음")
+# 데이터 탭의 속성 설명 — Nightshift.cs 가 Expose(…, "이름", …)로 낸 속성마다 "prop_" + 이름(점은 _, 소문자)
+exposed = re.findall(r'\bExpose\(PropertyGroup\.\w+, "([^"]+)"', read("src/TeamRadio56.SimHub/Nightshift.cs"))
+if len(exposed) < 10 or len(set(exposed)) != len(exposed):
+    bad.append("Nightshift.cs 의 Expose(…) 속성 목록을 못 읽었거나 이름이 겹침: " + ", ".join(exposed))
 families = (  # (조립 코드, 키들, 전부 있어야 하나 — 없으면 화면에 키 이름이 그대로 보인다)
     ('L("voice_note_" +', ["voice_note_" + n for n in notes], True),
     ('L("upd_failed_" +', ["upd_failed_" + a for a in activities if a != "Idle"], True),
     ('L("upd_err_" +', ["upd_err_" + x for x in errors
                         if x not in guarded_out('L("upd_err_" +', "UpdateErrorKind")], True),
     ('Choice("choice_")', ["choice_" + c for c in chatter], False),  # 없으면 값 그대로 보인다
+    ('L("prop_" +', ["prop_" + n.replace(".", "_").lower() for n in exposed], True),
+    ('Choice("voice_")', ["voice_" + v for v in voice_ids], True),    # 목소리 이름은 늘 번역
 )
 dynamic = set()
 for marker, keys, required in families:
@@ -246,20 +255,20 @@ if not re.search(r"Background\s*=\s*HitArea", flat) or not re.search(r"HitArea\s
 
 # [엔진 재시작] 옆 "설정이 바뀌었습니다" — 엔진이 시작할 때만 읽는 설정(InitBuiltin, 음성 팩 폴더는
 # ResolveCacheDir)은 전부 EngineInputs 지문에 있어야 바꿨을 때 안내가 뜬다. 매 틱 읽는 VoiceEnabled만 뺀다.
-pflat = flatten(read("src/TeamRadio56.SimHub/TeamRadio56Plugin.cs"))
+pflat = flatten(read("src/TeamRadio56.SimHub/Nightshift.cs"))
 init_b = body(r"void\s+InitBuiltin", pflat)
 cache_b = body(r"string\s+ResolveCacheDir", pflat)
 fp_b = body(r"string\s+EngineInputs", pflat)
 if init_b is None or cache_b is None or fp_b is None:
-    bad.append("TeamRadio56Plugin.cs: InitBuiltin / ResolveCacheDir / EngineInputs를 못 찾음")
+    bad.append("Nightshift.cs: InitBuiltin / ResolveCacheDir / EngineInputs를 못 찾음")
 else:
     reads = set(re.findall(r"\bSettings\.(\w+)", init_b)) | set(re.findall(r"\b[Ss]ettings\.(\w+)", cache_b))
     lost = sorted(reads - {"VoiceEnabled"} - set(re.findall(r"\bs\.(\w+)", fp_b)))
     if lost:
-        bad.append("TeamRadio56Plugin.EngineInputs(): 엔진이 시작할 때 읽는 설정이 빠짐 — " + ", ".join(lost)
+        bad.append("Nightshift.EngineInputs(): 엔진이 시작할 때 읽는 설정이 빠짐 — " + ", ".join(lost)
                    + " (바꿔도 [엔진 재시작] 안내가 안 뜬다)")
     if not re.search(r"_engineInputs\s*=\s*EngineInputs\(\s*Settings\s*\)", init_b):
-        bad.append("TeamRadio56Plugin.InitBuiltin(): 읽은 설정의 지문(_engineInputs)을 남기지 않음")
+        bad.append("Nightshift.InitBuiltin(): 읽은 설정의 지문(_engineInputs)을 남기지 않음")
 if "EngineSettingsPending" not in flat or 'L("engine_apply_note")' not in ui:
     bad.append("SettingsControl.cs: [엔진 재시작] 옆 '설정이 바뀌었습니다' 안내(EngineSettingsPending)가 없음")
 if bad:

@@ -6,10 +6,12 @@
 #                          release-dry/** dry run / 태그·main 규칙 / 공개된 플러그인 릴리스 최고 버전과
 #                          비교 (빈 릴리스가 latest여도)
 #   check-audio-release.sh 새 음성 팩이 필요한지(need_pack)와 새 팩 ID, 망가진 팩·안 보이는 팩은 실패,
-#                          지금 팩 zip을 받아 넘기는지(pack_files — build가 Defender로 검사)
+#                          지금 팩 zip을 받아 넘기는지(pack_files — build가 Defender로 검사), 변경분 zip도
+#                          받는지·릴리스에 없으면 실패
 #                          (팩 ID는 KNOWN_NAME_SETS에 없는 test-v* — 표가 늘어나도 기대값이 그대로)
 #   publish-audio.sh       태그 실행에서 main에 기술자 커밋, 공개에서 멈춘 뒤 재실행, main 기술자 충돌,
-#                          scan 잡 Defender 보고서가 없거나 깨끗하지 않거나 올릴 zip과 다르면 아무것도 안 올림
+#                          scan 잡 Defender 보고서가 없거나 깨끗하지 않거나 올릴 zip과 다르면 아무것도 안 올림,
+#                          변경분 zip도 올리고 보고서와 대조
 #   publish-release.sh     새로 만들기 vs 이어받기 (zip → 매니페스트 → edit --latest 순서, 실패 시 되돌림),
 #                          이어받기도 버전 비교, Defender 검사 보고서가 없거나 깨끗하지 않거나 게시할
 #                          바이트·매니페스트가 가리키는 음성 팩 zip과 다르면 거부, 본문 끝 '파일 검증' 절
@@ -56,10 +58,12 @@ if [ -s "$S/fail_match" ] && printf '%s\n' "$*" | grep -qEf "$S/fail_match"; the
 fi
 jqx=""
 repo_arg=""
+method=GET
 args=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --repo | -R) repo_arg=$2; shift 2 ;;
+        -X | --method) method=$2; shift 2 ;;
         --jq | -q) jqx=$2; shift 2 ;;
         --paginate) shift ;;
         *) args+=("$1"); shift ;;
@@ -91,11 +95,12 @@ case "${1:-} ${2:-}" in
         tag=$3
         shift 3
         files=()
-        latest=false draft=false pre=false notes=""
+        latest=false draft=false pre=false notes="" target=""
         while [ $# -gt 0 ]; do
             case "$1" in
                 --notes-file) notes=$2; shift 2 ;;
-                --title | --target) shift 2 ;;
+                --target) target=$2; shift 2 ;;
+                --title) shift 2 ;;
                 --latest) latest=true; shift ;;
                 --draft) draft=true; shift ;;
                 --prerelease) pre=true; shift ;;
@@ -110,6 +115,8 @@ case "${1:-} ${2:-}" in
         [ -z "$notes" ] || upd "$(relf "$tag")" --rawfile b "$notes" '.body = $b'
         for f in "${files[@]}"; do add_asset "$tag" "$f"; done
         [ "$latest" != true ] || echo "$tag" > "$S/latest"
+        # GitHub처럼: 태그가 없으면 --target 커밋에 만든다 (있으면 그 태그를 그대로 쓴다)
+        [ -z "$target" ] || [ -f "$S/commits/$tag" ] || echo "$target" > "$S/commits/$tag"
         ;;
     "attestation verify")
         # 증명 상태: $FAKE_STATE/attested/<sha256> = 증명을 남긴 저장소
@@ -149,10 +156,23 @@ case "${1:-} ${2:-}" in
         rm -f "$S/assets/$3/$4"
         ;;
     "release delete")
+        [ -f "$(relf "$3")" ] || { echo "release not found" >&2; exit 1; }
         rm -rf "$(relf "$3")" "$S/assets/$3"
+        case " $* " in *" --cleanup-tag "*) rm -f "$S/commits/$3" ;; esac
         ;;
     api\ *)
         path=$2
+        if [ "$method" = DELETE ]; then
+            case "$path" in
+                repos/*/git/refs/tags/*)
+                    tag=${path##*/git/refs/tags/}
+                    [ -f "$S/commits/$tag" ] || { echo "gh: Reference does not exist (HTTP 422)" >&2; exit 1; }
+                    rm -f "$S/commits/$tag"
+                    ;;
+                *) echo "fake gh: 모르는 DELETE $path" >&2; exit 1 ;;
+            esac
+            exit 0
+        fi
         case "$path" in
             repos/*/releases/tags/*)
                 f=$(relf "${path##*/releases/tags/}")
@@ -210,6 +230,12 @@ while [ $# -gt 0 ]; do
         *) url=$1; shift ;;
     esac
 done
+# 사이트(simrut)의 /nightshift/releases/… = GitHub 릴리스의 같은 경로로 302 (워커). site_down이면 404
+case "$url" in
+    https://simracing-utils.pages.dev/nightshift/releases/*)
+        if [ -e "$S/site_down" ]; then url=""; else url="https://github.com/site/teamradio56/releases/${url#*/nightshift/releases/}"; fi
+        ;;
+esac
 src=""
 case "$url" in
     https://github.com/*/releases/latest/download/*)
@@ -263,7 +289,7 @@ unset GITHUB_SHA GITHUB_OUTPUT GITHUB_STEP_SUMMARY GITHUB_REPOSITORY
 
 REPO=hyungwookc07/teamradio56
 FULL=$(sed -n 's/.*public const string Version = "\([^"]*\)".*/\1/p' \
-    simhub/src/TeamRadio56.SimHub/TeamRadio56Plugin.cs | head -n1)
+    simhub/src/TeamRadio56.SimHub/Nightshift.cs | head -n1)
 NUM=$(grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' <<< "$FULL")
 TAG=v$NUM
 # 이번 버전보다 높은 버전 (부 번호 +1) — 저장소 버전이 올라가도 그대로 맞게
@@ -324,10 +350,10 @@ called() { grep -qE -- "$1" "$ST/calls.log"; }
 line_of() { grep -nE -- "$1" "$ST/calls.log" | head -n1 | cut -d: -f1; }
 
 # ── release-preflight.sh ─────────────────────────────────────────────────
-preflight() {      # <EVENT> <REF_TYPE> <REF_NAME> [DRY_RUN]
+preflight() {      # <EVENT> <REF_TYPE> <REF_NAME> [DRY_RUN] [TEST_BUILD]
     : > "$W/gho"
     RC=0
-    env EVENT="$1" REF_TYPE="$2" REF_NAME="$3" DRY_RUN="${4:-true}" GITHUB_SHA=$SHA REPO=$REPO \
+    env EVENT="$1" REF_TYPE="$2" REF_NAME="$3" DRY_RUN="${4:-true}" TEST_BUILD="${5:-false}" GITHUB_SHA=$SHA REPO=$REPO \
         GITHUB_OUTPUT="$W/gho" GITHUB_STEP_SUMMARY="$W/sum" SIMHUB_VERSION=9.13.3 NOTES_INPUT= \
         GH_TOKEN=fake-read bash "$SCRIPTS/release-preflight.sh" > "$W/out" 2>&1 || RC=$?
 }
@@ -489,6 +515,44 @@ preflight push branch release-dry/x
 [ "$RC" = 0 ] && [ "$(out_val publish)" = false ] && has '::warning::게시된 플러그인 릴리스 목록'
 expect "릴리스 목록 확인 실패 → dry run은 경고만"
 
+# Nightshift 테스트 빌드 (수동 실행 test_build) — 아무 브랜치, 게시 아님
+reset_state
+preflight workflow_dispatch branch feature/x true true
+[ "$RC" = 0 ] && [ "$(out_val publish)" = false ] && [ "$(out_val test)" = true ]
+expect "test_build: 기능 브랜치에서 publish=false, test=true"
+preflight workflow_dispatch branch feature/x true false
+[ "$RC" = 0 ] && [ "$(out_val test)" = false ]
+expect "test_build 끔: test=false"
+preflight push branch release-dry/x
+[ "$RC" = 0 ] && [ "$(out_val test)" = false ]
+expect "release-dry push는 test=false"
+preflight push branch release-test/nightshift
+[ "$RC" = 0 ] && [ "$(out_val publish)" = false ] && [ "$(out_val test)" = true ]
+expect "release-test/** push: 테스트 빌드 (publish=false, test=true)"
+preflight workflow_dispatch branch main false true
+[ "$RC" = 1 ] && has 'test_build는 dry_run을 켠 채로만' && [ ! -s "$W/gho" ]
+expect "test_build + 정식 게시(dry_run 끔) → 실패"
+
+# 업데이터 확인 주소(사이트) 관문 — 사이트가 GitHub latest 매니페스트를 그대로 내야 게시
+reset_state
+echo "$SHA" > "$ST/commits/$TAG"
+mk_plugin_release 0.0.1
+echo v0.0.1 > "$ST/latest"
+preflight push tag "$TAG"
+[ "$RC" = 0 ] && [ "$(out_val publish)" = true ] && has 'GitHub latest 매니페스트와 같음 (0.0.1)'
+expect "사이트가 GitHub latest 매니페스트를 냄 → 게시 통과"
+touch "$ST/site_down"
+preflight push tag "$TAG"
+[ "$RC" = 1 ] && has '/nightshift/releases 가 배포됐는지' && [ ! -s "$W/gho" ]
+expect "사이트가 매니페스트를 못 냄 → 게시 실패"
+preflight workflow_dispatch branch feature/x true true
+[ "$RC" = 0 ] && [ "$(out_val test)" = true ] && has '::warning::업데이터 확인 주소'
+expect "사이트가 매니페스트를 못 냄 → dry run·테스트 빌드는 경고만"
+rm -f "$ST/latest"
+preflight push tag "$TAG"
+[ "$RC" = 0 ] && has '비교를 건너뜁니다'
+expect "GitHub latest에 매니페스트 없음(첫 릴리스) → 사이트 관문 건너뜀"
+
 # ── check-audio-release.sh ───────────────────────────────────────────────
 echo "  · check-audio-release.sh"
 python3 tools/pack_audio.py expected --tiers 1,2,3 \
@@ -513,6 +577,18 @@ desc_for() {       # <팩 zip 폴더> → 기술자 경로
 }
 FULL_DESC=$(desc_for "$W/pack-full")
 SHORT_DESC=$(desc_for "$W/pack-short")
+# 변경분 zip — 이전 팩 test-v015 사용자가 받는 것 (팩 항목의 일부)과 그 줄이 붙은 기술자
+mkdir -p "$W/pack-delta"
+python3 - "$W/pack-full/teamradio56_test_v016_1of1.zip" "$W/pack-delta/teamradio56_test_v016_from_test_v015.zip" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], "w") as dst:
+    for n in src.namelist()[:3]:
+        dst.writestr(zipfile.ZipInfo(n, (2026, 1, 1, 0, 0, 0)), src.read(n))
+PY
+DZ=$W/pack-delta/teamradio56_test_v016_from_test_v015.zip
+DZSHA=$(sha256sum "$DZ" | cut -d' ' -f1)
+DELTA_DESC=$W/delta.txt
+{ cat "$FULL_DESC"; echo "delta=test-v015,$(basename "$DZ"),$DZSHA,$(stat -c %s "$DZ")"; } > "$DELTA_DESC"
 # 손으로 배포한 kokoro-v015 모양 — tag가 audio-<pack>이 아닌 옛 기술자
 V015_DESC=$W/v015.txt
 printf 'pack=test-v015\ntag=v0.16.0\nasset=teamradio56_test_v015_1of1.zip,%s,1\n' \
@@ -611,11 +687,50 @@ audio_check true "$FULL_DESC"
 [ "$RC" = 1 ] && has 'digest'
 expect "공개된 팩의 digest ≠ 기술자 → 실패"
 
+reset_state
+mk_release audio-test-v016 false true "$W/pack-full/teamradio56_test_v016_1of1.zip" "$DZ"
+audio_check true "$DELTA_DESC"
+need false test-v016 && pfiles true \
+    && [ "$(ls -A "$W/dl/pack" | tr '\n' ' ')" = "teamradio56_test_v016_1of1.zip $(basename "$DZ") " ] \
+    && cmp -s "$W/dl/pack/$(basename "$DZ")" "$DZ"
+expect "변경분 zip이 있는 팩 → 변경분도 공개 주소에서 받아 pack/에 (build가 같이 검사)"
+
+reset_state
+mk_release audio-test-v016 false true "$W/pack-full/teamradio56_test_v016_1of1.zip"
+audio_check true "$DELTA_DESC"
+[ "$RC" = 1 ] && has "$(basename "$DZ") 이(가) 없습니다" && [ ! -s "$W/gho" ]
+expect "기술자의 변경분 zip이 팩 릴리스에 없음 → 실패"
+
 # 기술자 push 뒤 공개에서 멈춘 팩 — 읽기 토큰엔 초안이 '없음'으로 보이지만 새 팩(약 2시간)을 렌더하지 않는다
 mk_release audio-test-v016 true true "$W/pack-full/teamradio56_test_v016_1of1.zip"
 audio_check true "$FULL_DESC"
 [ "$RC" = 1 ] && has '없거나 초안' && has 'draft=false' && [ ! -s "$W/gho" ]
 expect "기술자가 가리키는 초안 → 새 ID로 렌더하지 않고 실패 (공개 방법 안내)"
+
+# 한국어 목소리 (NO_RENDER — release 워크플로의 한국어 팩 확인) — 렌더하지 않는다: 아직 없으면 알림,
+# 멘트 집합이 다르면 경고, 망가진 상태(릴리스 없음·tag 형식)는 그대로 실패
+ko_check() {       # <PUBLISH> <기술자>
+    : > "$W/gho"
+    rm -rf "$W/dl"
+    RC=0
+    env PUBLISH="$1" VOICE=ko-m1 NO_RENDER=true GITHUB_SHA=$SHA GITHUB_OUTPUT="$W/gho" GITHUB_STEP_SUMMARY="$W/sum" \
+        GH_TOKEN=fake-read bash "$SCRIPTS/check-audio-release.sh" "$REPO" "$2" "$W/dl" > "$W/out" 2>&1 || RC=$?
+}
+reset_state
+printf '# 한국어 남성 음성 팩 기술자 — 아직 없음\n' > "$W/ko-empty.txt"
+ko_check true "$W/ko-empty.txt"
+need false "" && pfiles false && has '::notice::' && has 'voice=ko-m1'
+expect "한국어 팩: 기술자에 줄 없음 → 알림만 (렌더·실패 없음, 매니페스트에 줄 없음)"
+ko_check true "$V015_DESC"
+[ "$RC" = 1 ] && has 'audio-test-v015 이어야'
+expect "한국어 팩: tag가 audio-<pack>이 아님 → 실패 (새 팩 렌더로 넘기지 않음)"
+ko_check true "$FULL_DESC"
+[ "$RC" = 1 ] && has '없거나 초안' && [ ! -s "$W/gho" ]
+expect "한국어 팩: 기술자가 가리키는 릴리스가 없음 → 실패"
+mk_release audio-test-v016 false true "$W/pack-short/teamradio56_test_v016_1of1.zip"
+ko_check true "$SHORT_DESC"
+need false test-v016 && pfiles true && has '::warning::' && has 'voice=ko-m1' && ! has '렌더·게시하고'
+expect "한국어 팩: 멘트 집합이 다름 → 게시 실행도 렌더하지 않고 경고 (지금 팩 그대로)"
 
 # Defender 검사 보고서 (scan-defender.ps1 형식 — 형식 계약은 아래 -SampleReport 검사가 본다)
 #   av_head — 깨끗한 검사의 머리 줄
@@ -738,6 +853,29 @@ publish_audio
     && called '^release delete audio-test-v016' && [ "$(rel_field audio-test-v016 .draft)" = false ]
 expect "재실행: main에 같은 기술자가 있으면 커밋 없이 공개만"
 
+# 한국어 목소리 팩 — DESC(voices.py env)의 기술자만 커밋하고 영어 기술자는 그대로, 릴리스 본문에
+# AI 합성 음성·모델 라이선스(OpenRAIL-M)를 밝힌다 (VOICE_ENGINE=supertonic3)
+reset_state
+pa_origin
+cp "$W/ko-empty.txt" "$W/seed/voice_lines/audio_pack_ko_m1.txt"
+git -C "$W/seed" add -A
+git -C "$W/seed" -c user.name=t -c user.email=t@t.invalid commit -qm ko
+git -C "$W/seed" push -q origin HEAD:refs/heads/main
+PSHA=$(git -C "$W/seed" rev-parse HEAD)
+pa_work
+mv "$WK/dist/audio/audio_pack.txt" "$WK/dist/audio/audio_pack_ko_m1.txt"
+RC=0
+(cd "$WK" && env PACK=test-v016 SHA="$PSHA" BRANCH=main RUN_URL=https://run.invalid/1 REPO=$REPO GH_TOKEN=fake-write \
+    DESC=voice_lines/audio_pack_ko_m1.txt VOICE_ENGINE=supertonic3 \
+    GITHUB_STEP_SUMMARY="$W/sum" bash "$SCRIPTS/publish-audio.sh") > "$W/out" 2>&1 || RC=$?
+[ "$RC" = 0 ] && git -C "$O" show main:voice_lines/audio_pack_ko_m1.txt | cmp -s - "$FULL_DESC" \
+    && main_desc_is "$V015_DESC" \
+    && git -C "$O" diff --name-only main~1 main | grep -qx voice_lines/audio_pack_ko_m1.txt \
+    && [ "$(git -C "$O" diff --name-only main~1 main | wc -l)" = 1 ] \
+    && rel_field audio-test-v016 .body | grep -q 'AI 합성 음성' \
+    && rel_field audio-test-v016 .body | grep -q 'OpenRAIL-M'
+expect "한국어 팩 게시: 그 목소리 기술자만 커밋 (영어 기술자 그대로), 본문에 AI 합성 음성·OpenRAIL-M"
+
 reset_state
 pa_origin
 printf '# 다른 사람이 바꿈\n' >> "$W/seed/voice_lines/audio_pack.txt"
@@ -748,6 +886,35 @@ publish_audio
 [ "$RC" = 1 ] && has '바뀌었습니다' && [ "$(rel_field audio-test-v016 .draft)" = true ] \
     && [ "$(git -C "$O" rev-parse main)" = "$(git -C "$W/seed" rev-parse HEAD)" ]
 expect "태그 뒤 main 기술자가 바뀜 → 커밋 안 함, 초안은 남김"
+
+# 변경분 zip — 같이 올리고, 검사 보고서도 그것까지 봤어야 한다
+pa_work_delta() {
+    pa_work
+    cp "$DZ" "$WK/dist/audio/test-v016/"
+    cp "$DELTA_DESC" "$WK/dist/audio/audio_pack.txt"
+    mk_pack_av "$PAV" "$AZ" "$DZ"
+}
+reset_state
+pa_origin
+pa_work_delta
+publish_audio
+[ "$RC" = 0 ] && main_desc_is "$DELTA_DESC" \
+    && [ "$(jq -c '[.assets[].name] | sort' "$ST/releases/audio-test-v016.json")" \
+         = "[\"teamradio56_test_v016_1of1.zip\",\"$(basename "$DZ")\"]" ] \
+    && rel_field audio-test-v016 .body | grep -q '이전 팩 test-v015 사용자용 변경분 zip'
+expect "팩 게시: 변경분 zip도 올림 (보고서 대조, 기술자에 delta 줄, 본문 안내)"
+reset_state
+pa_origin
+pa_work_delta
+mk_pack_av "$PAV" "$AZ"
+pa_refuses "팩 게시: 변경분 zip을 검사하지 않은 보고서 → 게시 거부" '검사한 음성 팩 zip'
+reset_state
+pa_origin
+pa_work_delta
+rm "$WK/dist/audio/test-v016/$(basename "$DZ")"
+publish_audio
+[ "$RC" = 1 ] && has '변경분 zip이 없음' && ! called '^release create'
+expect "팩 게시: 기술자의 변경분 zip이 아티팩트에 없음 → 게시 거부"
 
 # ── publish-release.sh ───────────────────────────────────────────────────
 echo "  · publish-release.sh"
@@ -955,12 +1122,145 @@ av_edit "audio_file=$(basename "$AZ")," "audio_file=teamradio56_other_1of1.zip,"
 av_refuses "보고서의 음성 팩 zip 이름 ≠ 매니페스트 audio_assets → 게시 거부" '검사한 음성 팩 zip'
 av_audio_lines "$AZ" | sed 's/_1of1/_2of2/' >> "$AVR"
 av_refuses "보고서에 매니페스트에 없는 팩 zip 줄 → 게시 거부 (집합이 같아야)" '검사한 음성 팩 zip'
+# 변경분 zip이 있는 매니페스트 — 음성 팩 릴리스에 그 zip이 있어야 하고, 보고서도 그것까지 검사했어야 한다
+P2=$W/pub2
+rm -rf "$P2"
+cp -r "$P" "$P2"
+mk_av "$P/dist/ci"
+{
+    echo "audio_delta_from=test-v015"
+    echo "audio_delta_asset=$(basename "$DZ")"
+    echo "audio_delta_sha256=$DZSHA"
+    echo "audio_delta_size=$(stat -c %s "$DZ")"
+} >> "$P2/dist/ci/assets/teamradio56-release.txt"
+mk_av2() { mk_av "$P2/dist/ci"; [ "${1:-}" = nodelta ] || av_audio_lines "$DZ" >> "$P2/dist/ci/meta/av-scan.txt"; }
+publish2() {
+    RC=0
+    (cd "$P2" && env TAG=$TAG SHA=$SHA MODE=tag REPO=$REPO GITHUB_STEP_SUMMARY="$W/sum" GH_TOKEN=fake-write \
+        bash "$SCRIPTS/publish-release.sh") > "$W/out" 2>&1 || RC=$?
+}
+reset_state
+echo "$SHA" > "$ST/commits/$TAG"
+mk_release audio-test-v016 false true "$AZ" "$DZ"
+mk_av2
+publish2
+[ "$RC" = 0 ] && called "^release create $TAG " && body_has '`audio-test-v016` 릴리스의 zip 2개'
+expect "변경분 있는 매니페스트: 팩 릴리스에 변경분 zip·보고서도 변경분 검사 → 게시"
+reset_state
+echo "$SHA" > "$ST/commits/$TAG"
+mk_release audio-test-v016 false true "$AZ"
+mk_av2
+publish2
+[ "$RC" = 1 ] && has "$(basename "$DZ") 없음" && nothing_published
+expect "변경분 zip이 음성 팩 릴리스에 없음 → 게시 거부"
+reset_state
+echo "$SHA" > "$ST/commits/$TAG"
+mk_release audio-test-v016 false true "$AZ" "$DZ"
+mk_av2 nodelta
+publish2
+[ "$RC" = 1 ] && has '검사한 음성 팩 zip' && nothing_published
+expect "보고서가 변경분 zip을 검사하지 않음 → 게시 거부"
+
 # 보고서가 맞는 이어받기·수동 게시도 파일 검증 절이 붙는다
 pub_reset
 rm -f "$ST/commits/$TAG"
 publish dispatch
 [ "$RC" = 0 ] && body_has '### 파일 검증' && body_has "| \`$ZIPNAME\` | \`$ZIPSHA\` |"
 expect "수동 게시(dispatch)도 본문에 파일 검증 절"
+
+# ── publish-test.sh (Nightshift 테스트 빌드 — 프리릴리스 nightshift-test 덮어쓰기) ─
+echo "  · publish-test.sh"
+TT=nightshift-test
+publish_test() {   # [커밋]
+    RC=0
+    (cd "$P" && env SHA="${1:-$SHA}" REF_NAME=feature/x REPO=$REPO GITHUB_STEP_SUMMARY="$W/sum" GH_TOKEN=fake-write \
+        bash "$SCRIPTS/publish-test.sh") > "$W/out" 2>&1 || RC=$?
+}
+pt_reset() {
+    reset_state
+    mk_plugin_release 0.0.1
+    echo v0.0.1 > "$ST/latest"
+}
+PT_CREATE="^release create $TT dist/ci/assets/$ZIPNAME dist/ci/assets/teamradio56-release.txt .*--prerelease --latest=false --target $SHA"
+nothing_tested() { ! called '^release (create|delete)' && ! called '^api -X DELETE'; }
+
+pt_reset
+publish_test
+[ "$RC" = 0 ] && called "$PT_CREATE" && ! called '^release delete' && ! called '^api -X DELETE' \
+    && [ "$(cat "$ST/latest")" = v0.0.1 ] && [ "$(rel_field $TT .prerelease)" = true ] \
+    && [ "$(cat "$ST/commits/$TT")" = "$SHA" ] \
+    && [ "$(jq -r '[.assets[].name] | sort | join(" ")' "$ST/releases/$TT.json")" = "$ZIPNAME teamradio56-release.txt" ]
+expect "테스트 빌드 새로: create --prerelease --latest=false --target <커밋>, latest 그대로"
+body_of $TT | grep -qF 'Nightshift 테스트 빌드 — 브랜치 `feature/x` 커밋 `1111111`' \
+    && body_of $TT | grep -qF 'simracing-utils.pages.dev/nightshift/test' \
+    && body_of $TT | grep -qF "| \`$ZIPNAME\` | \`$ZIPSHA\` |" \
+    && body_of $TT | grep -qF "gh attestation verify $ZIPNAME -R $REPO"
+expect "테스트 빌드 본문: 브랜치·커밋 · 사이트 받기 주소 · 파일 검증 절"
+
+# 지난 테스트 빌드(프리릴리스, 다른 커밋의 태그)를 지우고 이 커밋에 다시
+pt_reset
+mk_release $TT false true "$W/notes.txt"
+echo "$OTHER" > "$ST/commits/$TT"
+publish_test
+dl=$(line_of "^release delete $TT .*--cleanup-tag")
+cl=$(line_of "$PT_CREATE")
+[ "$RC" = 0 ] && [ -n "$dl" ] && [ -n "$cl" ] && [ "$dl" -lt "$cl" ] \
+    && [ "$(cat "$ST/commits/$TT")" = "$SHA" ] && [ "$(cat "$ST/latest")" = v0.0.1 ] \
+    && [ "$(jq '.assets | length' "$ST/releases/$TT.json")" = 2 ]
+expect "테스트 빌드 덮어쓰기: 프리릴리스와 태그를 지우고 이 커밋에 다시 (latest 그대로)"
+
+# 릴리스 없이 태그만 남음 (지난 실행이 중간에 멈춤) → 태그를 지우고 이 커밋에
+pt_reset
+echo "$OTHER" > "$ST/commits/$TT"
+publish_test
+[ "$RC" = 0 ] && called "^api -X DELETE repos/$REPO/git/refs/tags/$TT" && ! called '^release delete' \
+    && [ "$(cat "$ST/commits/$TT")" = "$SHA" ]
+expect "테스트 빌드: 남은 태그만 있음 → 태그 지우고 이 커밋에"
+
+pt_reset
+mk_release $TT false false "$W/notes.txt"
+publish_test
+[ "$RC" = 1 ] && has '프리릴리스가 아닙니다' && nothing_tested && [ -f "$ST/releases/$TT.json" ]
+expect "테스트 빌드: nightshift-test가 프리릴리스가 아님 → 아무것도 지우지 않고 거부"
+
+pt_reset
+mk_release $TT false true
+echo $TT > "$ST/latest"
+publish_test
+[ "$RC" = 1 ] && has 'releases/latest가' && nothing_tested
+expect "테스트 빌드: latest가 nightshift-test → 거부"
+
+pt_reset
+echo "releases/tags/$TT" > "$ST/fail_match"
+publish_test
+[ "$RC" = 1 ] && has "릴리스 $TT 를 확인하지 못했습니다" && nothing_tested
+expect "테스트 빌드: 기존 릴리스 확인 실패 → 거부"
+
+pt_reset
+publish_test "$OTHER"
+[ "$RC" = 1 ] && has '빌드 커밋' && nothing_tested
+expect "테스트 빌드: 아티팩트의 빌드 커밋 ≠ 이 실행의 커밋 → 거부"
+
+pt_reset
+av_edit 'result=clean' 'result=threat'
+publish_test
+[ "$RC" = 1 ] && has '백신 검사 보고서' && nothing_tested
+expect "테스트 빌드: Defender 보고서 result=threat → 거부"
+mk_av "$P/dist/ci"
+av_drop_audio
+export AV_AUDIO_OPTIONAL=1
+publish_test
+unset AV_AUDIO_OPTIONAL
+[ "$RC" = 1 ] && has '음성 팩을 검사하지 않았습니다' && nothing_tested
+expect "테스트 빌드: 음성 팩 검사 없는 보고서 → 거부 (dry run 봐주기가 환경에 있어도)"
+mk_av "$P/dist/ci"
+
+# 게시 뒤 확인 — latest가 바뀌면 실패로 알린다
+pt_reset
+echo "$PT_CREATE" > "$ST/fail_match"
+publish_test
+[ "$RC" != 0 ] && ! [ -f "$ST/releases/$TT.json" ]
+expect "테스트 빌드: 만들기 실패 → 실패로 끝남"
 
 # ── verify-release-artifact.sh (같은 보고서 검사 — dotnet·리플레이 러너는 가짜) ─
 echo "  · verify-release-artifact.sh"
@@ -1361,6 +1661,46 @@ elif check == "publish":
                  "needs.preflight.outputs.publish == 'true'"]:
         if need not in cond:
             fail(f"publish 조건에 {need} 없음")
+elif check == "publishtest":
+    # Nightshift 테스트 빌드 — 정식 게시와 같은 관문을 지나고, 정식 게시와 겹치지 않는다
+    t = jobs.get("publish-test") or fail("publish-test 잡 없음")
+    needs = as_list(t.get("needs"))
+    if "attest" not in needs or "verify-artifact" not in needs or "preflight" not in needs:
+        fail(f"publish-test가 preflight·verify-artifact·attest를 기다리지 않는다: {needs}")
+    cond = str(t.get("if", ""))
+    for need in ["needs.attest.result == 'success'", "needs.verify-artifact.result == 'success'",
+                 "needs.preflight.outputs.test == 'true'", "needs.preflight.outputs.publish != 'true'",
+                 "github.repository == 'hyungwookc07/teamradio56'"]:
+        if need not in cond:
+            fail(f"publish-test 조건에 {need} 없음")
+    for fn in ["always()", "failure()"]:
+        if fn in cond:
+            fail(f"publish-test 조건에 {fn}")
+    if t.get("permissions") != {"contents": "write"}:
+        fail(f"publish-test 권한이 contents: write만이 아니다: {t.get('permissions')}")
+    if "environment" in t:
+        fail("publish-test에 environment — 사용자에게 가는 길이 아니라 승인 없이 돈다 (release 환경은 정식 게시만)")
+    grp = str((t.get("concurrency") or {}).get("group", ""))
+    pgrp = str((jobs["publish"].get("concurrency") or {}).get("group", ""))
+    if not grp or grp == pgrp or (t.get("concurrency") or {}).get("cancel-in-progress") is not False:
+        fail(f"publish-test 직렬화 그룹이 없거나 정식 게시와 같다 (대기 중인 정식 게시가 취소될 수 있다): {grp!r}")
+    st = t.get("steps", [])
+    dl = find(st, lambda x: str(x.get("uses", "")).startswith("actions/download-artifact@")
+              and (x.get("with") or {}).get("name") == "teamradio56-release-${{ needs.preflight.outputs.version }}"
+              and (x.get("with") or {}).get("path") == "dist/ci")
+    run = find(st, lambda x: str(x.get("run", "")).strip() == "bash .github/scripts/publish-test.sh")
+    if len(dl) != 1 or len(run) != 1 or not dl[0] < run[0]:
+        fail("publish-test 잡: 아티팩트(dist/ci) 내려받기 → publish-test.sh 하나")
+    if any("gh release" in str(x.get("run", "")) for x in st):
+        fail("publish-test 잡에 인라인 gh release — 게시는 publish-test.sh만 (프리릴리스·latest 아님 검사를 거친다)")
+    trig = d.get("on", d.get(True)) or {}
+    if "release-test/**" not in as_list((trig.get("push") or {}).get("branches")):
+        fail("push 트리거에 release-test/** 없음 — 실행 권한 없이 테스트 빌드를 올리는 길")
+    pf = jobs["preflight"]
+    if pf.get("outputs", {}).get("test") != "${{ steps.ver.outputs.test }}":
+        fail("preflight 출력에 test가 없다")
+    if "needs.preflight.outputs.test" in str(jobs["publish"].get("if", "")):
+        fail("정식 publish 잡 조건에 test — 테스트 빌드와 정식 게시는 따로")
 else:
     fail(f"모르는 검사 {check}")
 PY
@@ -1398,6 +1738,9 @@ expect "최상위 permissions: {}, 증명 권한은 attest 잡에만"
 wfcheck publish "$WF"
 [ "$RC" = 0 ]
 expect "publish가 verify-artifact·attest 성공을 기다림"
+wfcheck publishtest "$WF"
+[ "$RC" = 0 ]
+expect "publish-test: 같은 관문(verify-artifact·attest) 뒤, test·게시 아님 조건, contents: write만, 승인 환경 없음, 정식 게시와 다른 직렬화 그룹"
 # 검사기가 무는지 — 변형한 사본은 걸려야 한다
 mutant() {         # <검사> <설명> <바꿀 문자열> <새 문자열>
     python3 -I -c 'import sys; p, o, a, b = sys.argv[1:]; s = open(p, encoding="utf-8").read(); assert a in s, a; open(o, "w", encoding="utf-8").write(s.replace(a, b, 1))' \
@@ -1470,6 +1813,28 @@ mutant perms "build 잡에 id-token 권한" '    timeout-minutes: 90
       id-token: write'
 mutant publish "publish가 attest를 기다리지 않음" 'needs: [preflight, verify-artifact, attest]' 'needs: [preflight, verify-artifact]'
 mutant publish "publish 조건에서 attest 성공 빠짐" " && needs.attest.result == 'success'" ''
+mutant publishtest "publish-test가 attest를 기다리지 않음" '  publish-test:
+    needs: [preflight, verify-artifact, attest]' '  publish-test:
+    needs: [preflight, verify-artifact]'
+mutant publishtest "publish-test 조건에서 게시 아님 빠짐" " && needs.preflight.outputs.publish != 'true'" ''
+mutant publishtest "publish-test 조건에서 test 빠짐" "      && needs.preflight.outputs.test == 'true' && needs.preflight.outputs.publish != 'true'" \
+    "      && needs.preflight.outputs.publish != 'true'"
+mutant publishtest "publish-test를 정식 게시와 같은 직렬화 그룹에" 'group: release-publish-test' 'group: release-publish'
+mutant publishtest "publish-test에 권한 하나 더" '      group: release-publish-test
+      cancel-in-progress: false
+    permissions:
+      contents: write' '      group: release-publish-test
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: write'
+mutant publishtest "publish-test에 승인 환경" '      group: release-publish-test
+      cancel-in-progress: false' '      group: release-publish-test
+      cancel-in-progress: false
+    environment: release'
+mutant publishtest "push 트리거에서 release-test/** 빠짐" "'release-dry/**', 'release-test/**'," "'release-dry/**',"
+mutant publishtest "preflight가 test를 내보내지 않음" '      test: ${{ steps.ver.outputs.test }}
+' ''
 
 # 문서 계약 — '백신이 파일을 잡으면'이 재현되지 않는 빌드와 sha256을 비교하라고 하지 않고(DLL의 PDB 경로·zip
 # 항목 시각), 이미 공개된 음성 팩이 잡혔을 때 숨기는 법과 새 팩 ID(공개 전 scan 잡)를 안내한다

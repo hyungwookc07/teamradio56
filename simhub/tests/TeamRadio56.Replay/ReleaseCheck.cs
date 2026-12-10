@@ -14,13 +14,15 @@ namespace TeamRadio56.Replay
     /// <summary>
     /// --release-check: 릴리스 도구(release.ps1)가 만드는 것을 Core 업데이터 기준으로 검증.
     ///
-    ///   --release-check voice_lines/audio_pack.txt [--plugin-source TeamRadio56Plugin.cs]
+    ///   --release-check voice_lines/audio_pack.txt [--plugin-source Nightshift.cs]
     ///                   [--manifest dist/release/x.y.z/teamradio56-release.txt] [--audio-dir 팩zip폴더]
     ///
     /// 기술자만 주면 release.ps1과 같은 모양의 매니페스트를 만들어 ReleaseManifest.Parse로 읽는다.
     /// --manifest를 주면 스크립트가 실제로 만든 폴더를 릴리스 서버처럼 내놓고, 사용자 PC의
     /// 업데이트 흐름(확인 → 플러그인 교체 → 음성 팩 설치, zip이 폴더에 있을 때)을 그대로 돌린다.
     /// --audio-dir은 audio_tag 릴리스(audio-&lt;pack&gt;)의 자산 폴더 — 팩 설치를 그 폴더에서 받는다.
+    /// --voice-dir(기본 voice_lines)의 다른 목소리 기술자(audio_pack_ko_m1.txt …)와 매니페스트의
+    /// audio_ko_m1_* 줄이 같은지도 본다 — 기술자에 줄이 없으면 매니페스트에도 그 목소리 줄이 없어야 한다.
     /// </summary>
     internal static class ReleaseCheck
     {
@@ -33,10 +35,14 @@ namespace TeamRadio56.Replay
             public string Pack = "";
             public string Tag = "";
             public readonly List<AudioAsset> Assets = new List<AudioAsset>();
+            /// <summary>변경분 zip (delta=이전팩,이름,sha256,크기) — 없으면 null.</summary>
+            public AudioDelta Delta;
         }
 
-        public static int Run(string packPath, string pluginSource, string manifestPath, string audioDir = null)
+        public static int Run(string packPath, string pluginSource, string manifestPath, string audioDir = null,
+                              string voiceDir = null)
         {
+            _voiceDir = voiceDir ?? "voice_lines";
             string fullVersion = null;
             PackDescriptor pack = null;
             try
@@ -75,6 +81,52 @@ namespace TeamRadio56.Replay
 
         // release.ps1의 기술자 해석과 같은 규칙 — 어긋나면 스크립트가 먼저 거부하므로
         // 여기서는 커밋된 기술자가 그 규칙과 Core 파서를 둘 다 통과하는지 본다.
+        private static string _voiceDir = "voice_lines";
+
+        /// <summary>
+        /// 다른 목소리 기술자 — 파일이 없거나 줄이 없으면 null (그 목소리 팩을 아직 낸 적 없다).
+        /// </summary>
+        private static PackDescriptor VoiceDescriptor(TeamRadio56.Core.Logic.RadioVoiceInfo v)
+        {
+            string path = Path.Combine(_voiceDir, "audio_pack" + v.FolderSuffix + ".txt");
+            if (!File.Exists(path))
+                return null;
+            string text = File.ReadAllText(path, Encoding.UTF8);
+            bool any = text.TrimStart('\uFEFF').Split('\n')
+                .Any(l => l.Trim().Length > 0 && !l.Trim().StartsWith("#", StringComparison.Ordinal));
+            return any ? ParseDescriptor(text) : null;
+        }
+
+        /// <summary>매니페스트의 목소리별 줄 = voice_lines의 그 목소리 기술자 (없으면 줄도 없음).</summary>
+        private static void CheckVoicePacks(ReleaseManifest m)
+        {
+            foreach (TeamRadio56.Core.Logic.RadioVoiceInfo v in TeamRadio56.Core.Logic.RadioVoices.All)
+            {
+                if (v.FolderSuffix.Length == 0)
+                    continue;
+                PackDescriptor d;
+                try
+                {
+                    d = VoiceDescriptor(v);
+                }
+                catch (FormatException ex)
+                {
+                    Failures.Add(v.Id + " 기술자: " + ex.Message);
+                    continue;
+                }
+                ReleaseManifest view = m.ForVoice(v.Id);
+                if (d == null)
+                {
+                    Check(!view.HasAudioPack, v.Id + ": 기술자에 팩이 없으면 매니페스트에도 없음");
+                    continue;
+                }
+                Check(d.Tag == "audio-" + d.Pack, v.Id + ": tag는 audio-<pack> (" + d.Tag + ")");
+                Check(view.HasAudioPack, v.Id + ": 매니페스트에 " + ReleaseManifest.KeyPrefix(v) + "* 줄이 있음");
+                if (view.HasAudioPack)
+                    CheckPack(view, d);
+            }
+        }
+
         private static PackDescriptor ParseDescriptor(string text)
         {
             var d = new PackDescriptor();
@@ -115,6 +167,25 @@ namespace TeamRadio56.Replay
                             throw new FormatException("asset 이름 중복: " + name);
                         d.Assets.Add(new AudioAsset(name, sha, size));
                         break;
+                    case "delta":
+                        string[] dp = val.Split(',');
+                        if (dp.Length != 4)
+                            throw new FormatException("delta 줄은 이전팩,이름,sha256,크기: " + line);
+                        if (d.Delta != null)
+                            throw new FormatException("delta 줄이 두 개");
+                        string dBase = dp[0].Trim(), dName = dp[1].Trim(), dSha = dp[2].Trim().ToLowerInvariant();
+                        if (!ReleaseManifest.IsSafeName(dBase))
+                            throw new FormatException("delta 이전 팩 이름이 잘못됨: " + dBase);
+                        if (!ReleaseManifest.IsSafeName(dName)
+                            || !dName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                            throw new FormatException("delta 이름이 잘못됨: " + dName);
+                        if (!Regex.IsMatch(dSha, "^[0-9a-f]{64}$"))
+                            throw new FormatException("delta sha256이 잘못됨: " + dName);
+                        if (!long.TryParse(dp[3].Trim(), NumberStyles.None, CultureInfo.InvariantCulture,
+                                           out long dSize) || dSize <= 0)
+                            throw new FormatException("delta 크기가 잘못됨: " + dName);
+                        d.Delta = new AudioDelta(dBase, new AudioAsset(dName, dSha, dSize));
+                        break;
                     default:
                         throw new FormatException("audio_pack.txt에 모르는 키: " + key);
                 }
@@ -125,6 +196,10 @@ namespace TeamRadio56.Replay
                 throw new FormatException("tag가 비었거나 잘못됨: '" + d.Tag + "'");
             if (d.Assets.Count == 0)
                 throw new FormatException("asset 줄이 없음");
+            if (d.Delta != null && seen.Contains(d.Delta.Asset.Name))
+                throw new FormatException("delta 이름이 asset과 같음: " + d.Delta.Asset.Name);
+            if (d.Delta != null && d.Delta.From == d.Pack)
+                throw new FormatException("delta 이전 팩이 이 팩과 같음");
             return d;
         }
 
@@ -158,6 +233,13 @@ namespace TeamRadio56.Replay
             sb.Append("audio_assets=" + string.Join(",", p.Assets.Select(a => a.Name)) + "\n");
             sb.Append("audio_sha256=" + string.Join(",", p.Assets.Select(a => a.Sha256)) + "\n");
             sb.Append("audio_size=" + string.Join(",", p.Assets.Select(a => a.Size.ToString(CultureInfo.InvariantCulture))) + "\n");
+            if (p.Delta != null)
+            {
+                sb.Append("audio_delta_from=" + p.Delta.From + "\n");
+                sb.Append("audio_delta_asset=" + p.Delta.Asset.Name + "\n");
+                sb.Append("audio_delta_sha256=" + p.Delta.Asset.Sha256 + "\n");
+                sb.Append("audio_delta_size=" + p.Delta.Asset.Size.ToString(CultureInfo.InvariantCulture) + "\n");
+            }
             if (notes != null)
                 sb.Append("notes=" + notes + "\n");
             return sb.ToString();
@@ -198,6 +280,15 @@ namespace TeamRadio56.Replay
                       "audio 자산 #" + (i + 1) + " (" + b.Name + ") 이름·sha·크기 일치");
             }
             Check(m.AudioTotalSize == p.Assets.Sum(a => a.Size), "AudioTotalSize = 기술자 합계");
+            Check(m.AudioDeltaError == null, "audio_delta_* 형식 (" + m.AudioDeltaError + ")");
+            if (p.Delta == null)
+            {
+                Check(m.AudioDelta == null, "기술자에 변경분이 없으면 매니페스트에도 없음");
+                return;
+            }
+            Check(m.AudioDelta != null && m.AudioDelta.From == p.Delta.From
+                  && m.AudioDelta.Asset.Name == p.Delta.Asset.Name && m.AudioDelta.Asset.Sha256 == p.Delta.Asset.Sha256
+                  && m.AudioDelta.Asset.Size == p.Delta.Asset.Size, "변경분 이전 팩·이름·sha·크기가 기술자와 같음");
         }
 
         private static void RejectsBadDescriptors()
@@ -215,6 +306,12 @@ namespace TeamRadio56.Replay
             Rejects("pack=p1\ntag=v1.0.0\nasset=a.zip," + sha + ",0\n", "크기 0");
             Rejects("pack=p1\ntag=v1.0.0\nasset=a.zip," + sha + "\n", "크기 빠짐");
             Rejects(ok + "audio_tag=v1\n", "모르는 키 (오타)");
+            Check(ParseDescriptor(ok + "delta=p0,d.zip," + sha + ",5\n").Delta.From == "p0", "delta 줄 허용");
+            Rejects(ok + "delta=p0,d.zip," + sha + ",5\ndelta=p0,e.zip," + sha + ",5\n", "delta 두 줄");
+            Rejects(ok + "delta=p0,a.zip," + sha + ",5\n", "delta 이름 = asset");
+            Rejects(ok + "delta=p1,d.zip," + sha + ",5\n", "delta 이전 팩 = 이 팩");
+            Rejects(ok + "delta=d.zip," + sha + ",5\n", "delta 칸 수");
+            Rejects(ok + "delta=p0,d.zip,abc,5\n", "delta 짧은 sha");
             Rejects("pack=p 1\ntag=v1.0.0\nasset=a.zip," + sha + ",10\n", "공백 든 pack");
         }
 
@@ -241,6 +338,7 @@ namespace TeamRadio56.Replay
             Check(m.Version == v && m.Tag == "v" + v, "version/tag = 플러그인 버전");
             Check(m.PluginAsset == "teamradio56-plugin-" + v + ".zip", "plugin_asset 이름");
             CheckPack(m, p);
+            CheckVoicePacks(m);
             byte[] head = File.ReadAllBytes(manifestPath).Take(3).ToArray();
             Check(!(head.Length == 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF),
                   "매니페스트는 BOM 없는 UTF-8");
@@ -314,6 +412,8 @@ namespace TeamRadio56.Replay
                     Check(wav > 0 && wav == entries, $"음성 팩 wav {wav}개 = zip 항목 {entries}개");
                     Check(!AudioPack.NeedsUpdate(oldUser.Latest, cacheDir), "설치 후 음성 팩 업데이트가 더 안 뜸");
                     Console.WriteLine($"  음성 팩 {m.AudioPack} 설치 흐름 확인 ({m.AudioTag}) — wav {wav}개");
+                    if (m.AudioDelta != null)
+                        DeltaFlow(m, packDir, cacheDir, root, dl);
                 }
                 else
                 {
@@ -328,6 +428,51 @@ namespace TeamRadio56.Replay
             {
                 try { Directory.Delete(root, true); } catch (Exception) { }
             }
+        }
+
+        /// <summary>
+        /// 이전 팩 사용자의 변경분 경로 — 방금 설치한 새 팩 캐시에서 변경분 클립을 지우고 표식을 이전 팩으로
+        /// 돌린 뒤(= 이전 팩만 있는 PC) 업데이트하면 변경분 zip 하나만 받고 새 팩과 같은 캐시가 되어야 한다.
+        /// 변경분 항목이 팩 zip 항목의 부분집합인지도 본다 (pack_audio.py verify와 같은 규칙).
+        /// </summary>
+        private static void DeltaFlow(ReleaseManifest m, string packDir, string fullCache, string root,
+                                      FolderDownloader dl)
+        {
+            string deltaZip = Path.Combine(packDir, m.AudioDelta.Asset.Name);
+            Check(File.Exists(deltaZip), "변경분 zip이 팩 폴더에 있음: " + m.AudioDelta.Asset.Name);
+            if (!File.Exists(deltaZip))
+                return;
+            Check(Sha256Util.FileMatches(deltaZip, m.AudioDelta.Asset.Sha256)
+                  && new FileInfo(deltaZip).Length == m.AudioDelta.Asset.Size, "변경분 zip sha·크기 = 매니페스트");
+            var packEntries = new HashSet<string>(StringComparer.Ordinal);
+            foreach (AudioAsset a in m.AudioAssets)
+                using (ZipArchive za = ZipFile.OpenRead(Path.Combine(packDir, a.Name)))
+                    foreach (ZipArchiveEntry e in za.Entries)
+                        packEntries.Add(e.FullName);
+            string[] deltaEntries;
+            using (ZipArchive za = ZipFile.OpenRead(deltaZip))
+                deltaEntries = za.Entries.Select(e => e.FullName).ToArray();
+            Check(deltaEntries.All(packEntries.Contains), "변경분 항목은 팩 zip 항목의 부분집합");
+
+            string cache = Path.Combine(root, "audio_cache_prev");
+            Directory.CreateDirectory(cache);
+            foreach (string f in Directory.GetFiles(fullCache, "*.wav"))
+            {
+                string name = Path.GetFileName(f);
+                if (Array.IndexOf(deltaEntries, name) < 0)
+                    File.Copy(f, Path.Combine(cache, name));
+            }
+            AudioPack.WriteMarker(cache, m.AudioDelta.From);
+            var svc = new UpdateService(dl, Base);
+            UpdateCheck prevUser = svc.Check("0.15.0-kokoro", cache, CancellationToken.None);
+            Check(prevUser.AudioUpdateAvailable && prevUser.AudioDownloadSize == m.AudioDelta.Asset.Size,
+                  "이전 팩 사용자: 받을 크기 = 변경분");
+            svc.InstallAudioPack(prevUser.Latest, cache, Path.Combine(root, "work_prev"), null, CancellationToken.None);
+            Check(svc.LastAudioInstallWasDelta, "이전 팩 사용자는 변경분으로 설치 (" + svc.LastAudioDeltaFailure + ")");
+            Check(AudioPack.Installed(cache) == m.AudioPack, "변경분 설치 후 표식 = " + m.AudioPack);
+            int full = Directory.GetFiles(fullCache, "*.wav").Length, got = Directory.GetFiles(cache, "*.wav").Length;
+            Check(got == full, $"변경분 설치 후 wav {got}개 = 전체 설치 {full}개");
+            Console.WriteLine($"  변경분 {m.AudioDelta.From} → {m.AudioPack} 설치 흐름 확인 — 클립 {deltaEntries.Length}개");
         }
 
         /// <summary>릴리스 폴더를 GitHub releases/{latest/download, download/tag} 처럼 내놓는다.

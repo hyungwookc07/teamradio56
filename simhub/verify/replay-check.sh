@@ -17,8 +17,9 @@
 #      tools/make_session_replays.py · tools/make_traffic_class_replay.py ·
 #      tools/make_sector_flag_replays.py --check)
 #
-# C# 플러그인 무전은 영어 + kokoro 음성 팩 고정이라 파이썬 ↔ C# 대조는 en만 한다.
-# 파이썬 단독 앱의 한국어·edge 목소리는 파이썬 자체 검사(셀프테스트, ko 스모크)로만 돈다.
+# 무전 언어는 en·ko 둘 다 대조한다 (플러그인 목소리 en-george = kokoro, ko-m1·ko-f4 = supertonic3 —
+# voices.py · RadioVoices). 멘트 풀·팩 파일명·문장 세그먼트·커버리지 퍼즈·리플레이 콜·커버리지 100%.
+# 파이썬 단독 앱의 edge 목소리는 파이썬 자체 검사(셀프테스트)로만 돈다.
 #
 # 사용법:  bash simhub/verify/replay-check.sh
 #
@@ -26,9 +27,15 @@
 #   TEAMRADIO56_STRICT=1         도구가 없어 건너뛰던 검사(pwsh, numpy/soundfile)를 실패로
 #   TEAMRADIO56_REQUIRE_CACHE=1  audio_cache/*_rfx3.wav가 없으면 실패 (실캐시 Resolve 필수)
 #   TEAMRADIO56_AUDIO_DIR=폴더   음성 팩 zip 폴더 — release.ps1 -AudioDir 대조 + 팩 설치 흐름
+#                                (영어 팩. 다른 목소리면 그 기술자·멘트 집합으로 zip만 대조)
+#   TEAMRADIO56_VOICE=ID         audio_cache·AUDIO_DIR가 이 목소리의 팩 (voices.py, 기본 en-george —
+#                                audio-pack 워크플로가 렌더한 목소리를 준다)
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."      # 저장소 루트
+
+VOICE=${TEAMRADIO56_VOICE:-en-george}
+python3 -I voices.py env "$VOICE" > /dev/null || { echo "❌ TEAMRADIO56_VOICE=$VOICE 모르는 목소리"; exit 1; }
 
 echo "▶ C# 리플레이 러너 빌드"
 dotnet build simhub/tests/TeamRadio56.Replay/TeamRadio56.Replay.csproj \
@@ -111,14 +118,55 @@ else
     fail=1
 fi
 
+# 한국어 목소리 팩 — 같은 열거기를 ko로 돌린 결과가 파이썬 ↔ C# 같아야 한다 (목소리마다 클립 키가 다르다)
+echo
+echo "▶ 한국어 멘트 풀 · 팩 파일명 · 문장 세그먼트 대조 (ko-m1 · ko-f4)"
+ko_names_ok=1
+for voice in ko-m1 ko-f4; do
+    python3 tools/dump_pregen.py --voice "$voice" --out "$OUT/py_pregen_$voice.txt" 2> /dev/null
+    "$RUNNER" --voice "$voice" --dump-pregen --out "$OUT/cs_pregen_$voice.txt" 2> /dev/null
+    python3 tools/dump_pregen.py --voice "$voice" --cache-names --out "$OUT/py_names_full_$voice.txt" 2> /dev/null
+    cut -f1,2,4 "$OUT/py_names_full_$voice.txt" > "$OUT/py_names_$voice.txt"
+    "$RUNNER" --voice "$voice" --dump-cache-names --out "$OUT/cs_names_$voice.txt" 2> /dev/null
+    python3 tools/dump_pregen.py --voice "$voice" --sentences --tiers 1,2,3 \
+        --out "$OUT/py_sent_$voice.txt" 2> /dev/null
+    "$RUNNER" --voice "$voice" --dump-sentences --tier 3 --out "$OUT/cs_sent_$voice.txt" 2> /dev/null
+    python3 tools/dump_pregen.py --voice "$voice" --seg-names --tiers 1,2,3 \
+        --out "$OUT/py_seg_$voice.txt" 2> /dev/null
+    "$RUNNER" --voice "$voice" --dump-seg-names --tier 3 --out "$OUT/cs_seg_$voice.txt" 2> /dev/null
+    for k in pregen names sent seg; do
+        if [ -s "$OUT/py_${k}_$voice.txt" ] && cmp -s "$OUT/py_${k}_$voice.txt" "$OUT/cs_${k}_$voice.txt"; then
+            :
+        else
+            echo "❌ $voice $k 불일치 (또는 빈 출력):"
+            diff "$OUT/py_${k}_$voice.txt" "$OUT/cs_${k}_$voice.txt" | head -10
+            ko_names_ok=0
+        fi
+    done
+done
+if [ "$ko_names_ok" = 1 ]; then
+    echo "✅ 일치 — 통문장 $(wc -l < "$OUT/py_pregen_ko-m1.txt")개 · 문장 $(wc -l < "$OUT/py_sent_ko-m1.txt")개," \
+        "목소리 2개의 파일명까지 동일"
+    # 두 목소리는 문장이 같고 파일명만 달라야 한다 (한 폴더에 섞여도 서로 가리지 않게)
+    if cmp -s "$OUT/py_names_ko-m1.txt" "$OUT/py_names_ko-f4.txt" \
+        || ! cmp -s <(cut -f1,3 "$OUT/py_names_ko-m1.txt" | sort) <(cut -f1,3 "$OUT/py_names_ko-f4.txt" | sort); then
+        echo "❌ ko-m1 · ko-f4 팩은 같은 문장에 다른 파일명이어야 합니다"
+        ko_names_ok=0
+    fi
+fi
+[ "$ko_names_ok" = 1 ] || fail=1
+
 # CI 음성 팩 렌더는 N개 잡이 --shard K/N로 나눠 렌더하고 합친다 — 빠지거나 겹치면
 # 팩에 구멍이 나거나(렌더 후 게이트에서야 발견) 시간이 낭비된다
 echo
-echo "▶ 음성 팩 렌더 샤드 분할 (--shard K/3 합집합 = 전체, 겹침 없음)"
+echo "▶ 음성 팩 렌더 샤드 분할 (--shard K/3 합집합 = 전체, 겹침 없음 — en kokoro · ko supertonic3)"
 shard_ok=1
-for pass in whole segments; do
+for pass in whole segments ko-whole ko-segments; do
     SHARD_ARGS=(--config __defaults_only__ --engine kokoro --dry-run)
-    if [ "$pass" = segments ]; then
+    case "$pass" in
+        ko-*) SHARD_ARGS=(--config __defaults_only__ --voice ko-m1 --dry-run) ;;
+    esac
+    if [ "${pass#ko-}" = segments ]; then
         SHARD_ARGS+=(--segments --tiers 1,2,3)
     fi
     python3 tools/pregen_audio.py "${SHARD_ARGS[@]}" | grep '^  ' | sort > "$OUT/shard_all_$pass.txt"
@@ -138,25 +186,33 @@ for pass in whole segments; do
 done
 [ "$shard_ok" = 1 ] || fail=1
 
+# 한국어 합성 입력 — 숫자·영문을 읽을 글자로 (P3 "피 쓰리", 2.4초 "이 점 사 초"). 팩 문장 전부가
+# 변환돼야 렌더가 이상한 소리를 내지 않는다 (키·자막은 원문이라 C# 대응은 없다)
+echo
+echo "▶ 한국어 읽기 변환 (speech_ko 셀프테스트 + 한국어 팩 문장 전체)"
+python3 speech_ko.py --pack || fail=1
+
 # 커버리지 퍼즈 — 순수 조립 함수에 도메인 안팎 값을 넣어 가상 음성 팩으로 판정.
 # 도메인 안 값은 통문장/조립으로, 밖은 억제·클램프·허용된 무음으로만 나가야 한다.
 echo
-echo "▶ 커버리지 퍼즈 (가상 음성 팩, 파이썬 ↔ C#, en)"
+echo "▶ 커버리지 퍼즈 (가상 음성 팩, 파이썬 ↔ C#, en · ko)"
 python3 tools/coverage_fuzz.py gen --seed 56 --out "$OUT/fuzz_cases.jsonl"
-python3 tools/coverage_fuzz.py eval --cases "$OUT/fuzz_cases.jsonl" --lang en \
-    --out "$OUT/fuzz_py_en.tsv"
-"$RUNNER" --fuzz-eval "$OUT/fuzz_cases.jsonl" \
-    --out "$OUT/fuzz_cs_en.tsv"
-if ! python3 tools/coverage_fuzz.py check --py "$OUT/fuzz_py_en.tsv" \
-    --cs "$OUT/fuzz_cs_en.tsv" --lang en; then
-    fail=1
-fi
+for lang in en ko; do
+    python3 tools/coverage_fuzz.py eval --cases "$OUT/fuzz_cases.jsonl" --lang "$lang" \
+        --out "$OUT/fuzz_py_$lang.tsv"
+    "$RUNNER" --lang "$lang" --fuzz-eval "$OUT/fuzz_cases.jsonl" \
+        --out "$OUT/fuzz_cs_$lang.tsv"
+    if ! python3 tools/coverage_fuzz.py check --py "$OUT/fuzz_py_$lang.tsv" \
+        --cs "$OUT/fuzz_cs_$lang.tsv" --lang "$lang"; then
+        fail=1
+    fi
+done
 
 # 생성된 오디오 캐시가 로컬에 있으면 실제 Resolve까지 확인 (선택 게이트)
 if [ -d audio_cache ] && ls audio_cache/*_rfx3.wav > /dev/null 2>&1; then
     echo
-    echo "▶ 실캐시 Resolve 확인 (audio_cache/)"
-    if ! "$RUNNER" --check-cache audio_cache --tier 3; then
+    echo "▶ 실캐시 Resolve 확인 (audio_cache/, 목소리 $VOICE)"
+    if ! "$RUNNER" --voice "$VOICE" --check-cache audio_cache --tier 3; then
         fail=1
     fi
 elif [ "${TEAMRADIO56_REQUIRE_CACHE:-0}" = 1 ]; then
@@ -248,6 +304,22 @@ if ! "$RUNNER" --settings-selftest; then
     fail=1
 fi
 
+# Data 모듈 — 대시용 값(DashData). 만든 스냅샷의 경우들, 그리고 리플레이 전부를 틱마다 넣어
+# 값이 범위 안인지와 아는 리플레이에서 클래스·연료가 실제로 채워지는지. C#만
+echo
+echo "▶ Data 모듈 셀프테스트 (대시용 값 — 만든 경우 + 리플레이 전부)"
+if ! "$RUNNER" --data-selftest data/replays; then
+    fail=1
+fi
+
+# Dashboards 모듈 — 사이트 목록 읽기(simrut 이 내는 파일의 사본 simhub/tests/fixtures/dash_catalog_sample.json 포함),
+# DashTemplates 설치(바뀐 파일만, 실패하면 되돌리기), 설치 기록·상태, 컨트롤러. 가짜 다운로더, C#만
+echo
+echo "▶ 대시보드 셀프테스트 (목록 · 설치 · 되돌리기 · 기록)"
+if ! "$RUNNER" --dash-selftest simhub/tests/fixtures/dash_catalog_sample.json; then
+    fail=1
+fi
+
 # iRacing — 가짜 SDK 메모리(헤더·변수 표·세션 정보 YAML·값 줄 버퍼)를 틱마다 써 넣고 리더 → 엔진
 # (가상 시계) → 수락 콜까지 본다: 리더 상태·찢긴 읽기·없는 변수·YAML·페이즈·갭·녹화 왕복, 스타트
 # 스포터·레이스 중 좌우(게임 신호)·좌우 콜 끔·깃발·멀티클래스(예상 랩)·체커. 파이썬 단독 앱은
@@ -329,18 +401,31 @@ if [ -n "$PWSH" ]; then
         fail=1
     fi
     mkdir -p "$OUT/rel/dlls"
-    printf 'MZ release-check core' > "$OUT/rel/dlls/TeamRadio56.Core.dll"
-    printf 'MZ release-check simhub' > "$OUT/rel/dlls/TeamRadio56.SimHub.dll"
+    printf 'MZ release-check core' > "$OUT/rel/dlls/Nightshift.Core.dll"
+    printf 'MZ release-check simhub' > "$OUT/rel/dlls/Nightshift.SimHub.dll"
     REL_AUDIO=()
-    if [ -n "${TEAMRADIO56_AUDIO_DIR:-}" ]; then
+    if [ -n "${TEAMRADIO56_AUDIO_DIR:-}" ] && [ "$VOICE" = en-george ]; then
         REL_AUDIO=(-AudioDir "$TEAMRADIO56_AUDIO_DIR")
+    elif [ -n "${TEAMRADIO56_AUDIO_DIR:-}" ]; then
+        # 다른 목소리 팩 — release.ps1은 그 팩을 이번 릴리스에 올리지 않는다(audio-<pack>에만). zip이 그
+        # 목소리 기술자(렌더가 갱신한 voice_lines의 것)·지금 멘트 집합과 같은지만 본다
+        VDESC=$(python3 -I voices.py env "$VOICE" | sed -n 's/^DESC=//p')
+        if python3 tools/pack_audio.py expected --voice "$VOICE" --out "$OUT/voice_expected.txt" 2> /dev/null \
+            && python3 -I tools/pack_audio.py verify --dir "$TEAMRADIO56_AUDIO_DIR" --descriptor "$VDESC" \
+                --expect-names "$OUT/voice_expected.txt" > "$OUT/voice_verify.log" 2>&1; then
+            echo "✅ $VOICE 음성 팩 zip — $VDESC · 지금 멘트 집합과 일치"
+        else
+            echo "❌ $VOICE 음성 팩 zip이 기술자($VDESC)·멘트 집합과 다릅니다:"
+            cat "$OUT/voice_verify.log"
+            fail=1
+        fi
     fi
     if "$PWSH" -NoProfile -NonInteractive -File release.ps1 -TestDllDir "$OUT/rel/dlls" \
         -OutDir "$OUT/rel/out" -Notes "릴리스 도구 검증" ${REL_AUDIO[@]+"${REL_AUDIO[@]}"} \
         > "$OUT/rel/log.txt" 2>&1; then
         echo "✅ release.ps1 검증 모드 실행 — $(ls "$OUT/rel/out" | wc -l)개 파일"
         REL_CHECK_AUDIO=()
-        if [ -n "${TEAMRADIO56_AUDIO_DIR:-}" ]; then
+        if [ -n "${TEAMRADIO56_AUDIO_DIR:-}" ] && [ "$VOICE" = en-george ]; then
             REL_CHECK_AUDIO=(--audio-dir "$TEAMRADIO56_AUDIO_DIR")
         fi
         if ! "$RUNNER" --release-check voice_lines/audio_pack.txt \
@@ -357,7 +442,7 @@ if [ -n "$PWSH" ]; then
     # Actions가 쓰는 -Ci 경로 — 메타 파일, 태그 대조, 한글 요약은 UTF-8 파일로.
     # 실패 경로는 멈춤(Read-Host) 없이 바로 끝나야 한다 (러너가 무한 대기하지 않게).
     REL_NUM=$(sed -n 's/.*public const string Version = "\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' \
-        simhub/src/TeamRadio56.SimHub/TeamRadio56Plugin.cs)
+        simhub/src/TeamRadio56.SimHub/Nightshift.cs)
     printf '릴리스 도구 검증 (CI)\n둘째 줄\n' > "$OUT/rel/notes.txt"
     if "$PWSH" -NoProfile -NonInteractive -File release.ps1 -Ci -TestDllDir "$OUT/rel/dlls" \
         -OutDir "$OUT/rel/ci/assets" -MetaDir "$OUT/rel/ci/meta" -ExpectTag "v$REL_NUM" \
@@ -388,6 +473,111 @@ if [ -n "$PWSH" ]; then
     else
         echo "❌ release.ps1 -Ci -AudioPackFile 실패:"
         cat "$OUT/rel/ci3.log" "$OUT/rel/ci3-check.log" 2> /dev/null || true
+        fail=1
+    fi
+    # 한국어 목소리 팩 — 가짜 ko-m1 기술자(변경분 포함)를 -VoicePackDir로 주면 매니페스트에 audio_ko_m1_* 줄이
+    # 그대로 들어가고(ReleaseCheck --voice-dir가 대조), 줄 없는 ko-f4는 빠진다. 기술자와 다르면 ReleaseCheck가 거부.
+    # 저장소 기술자의 줄(이미 낸 팩)과 무관하게 — 주석만 가져다 쓴 가짜 폴더 두 개(vd: ko-m1 팩, vd0: 팩 없음)
+    mkdir -p "$OUT/rel/vd" "$OUT/rel/vd0"
+    for vf in audio_pack_ko_m1.txt audio_pack_ko_f4.txt; do
+        grep '^#' "voice_lines/$vf" > "$OUT/rel/vd0/$vf"
+    done
+    cp "$OUT/rel/vd0/audio_pack_ko_f4.txt" "$OUT/rel/vd/"
+    VSHA=$(printf ko | sha256sum | cut -d' ' -f1)
+    { cat "$OUT/rel/vd0/audio_pack_ko_m1.txt"
+      printf 'pack=supertonic3-ko-m1-v002\ntag=audio-supertonic3-ko-m1-v002\n'
+      printf 'asset=teamradio56_supertonic3_ko_m1_v002_1of2.zip,%s,100\n' "$VSHA"
+      printf 'asset=teamradio56_supertonic3_ko_m1_v002_2of2.zip,%s,50\n' "$VSHA"
+      printf 'delta=supertonic3-ko-m1-v001,teamradio56_supertonic3_ko_m1_v002_delta.zip,%s,20\n' "$VSHA"
+    } > "$OUT/rel/vd/audio_pack_ko_m1.txt"
+    if "$PWSH" -NoProfile -NonInteractive -File release.ps1 -Ci -TestDllDir "$OUT/rel/dlls" \
+        -OutDir "$OUT/rel/ko/assets" -MetaDir "$OUT/rel/ko/meta" -ExpectTag "v$REL_NUM" \
+        -VoicePackDir "$OUT/rel/vd" > "$OUT/rel/ko.log" 2>&1 \
+        && grep -qx 'audio_ko_m1_pack=supertonic3-ko-m1-v002' "$OUT/rel/ko/assets/teamradio56-release.txt" \
+        && grep -qx 'audio_ko_m1_delta_size=20' "$OUT/rel/ko/assets/teamradio56-release.txt" \
+        && ! grep -q '^audio_ko_f4_' "$OUT/rel/ko/assets/teamradio56-release.txt" \
+        && "$RUNNER" --release-check voice_lines/audio_pack.txt --voice-dir "$OUT/rel/vd" \
+            --manifest "$OUT/rel/ko/assets/teamradio56-release.txt" > "$OUT/rel/ko-check.log" 2>&1 \
+        && ! "$RUNNER" --release-check voice_lines/audio_pack.txt --voice-dir "$OUT/rel/vd0" \
+            --manifest "$OUT/rel/ko/assets/teamradio56-release.txt" > "$OUT/rel/ko-neg.log" 2>&1 \
+        && grep -q 'ko-m1: 기술자에 팩이 없으면 매니페스트에도 없음' "$OUT/rel/ko-neg.log"; then
+        echo "✅ release.ps1 -VoicePackDir — 한국어 목소리 팩 줄(변경분 포함), 기술자와 다르면 거부"
+    else
+        echo "❌ release.ps1 한국어 목소리 팩 줄 실패:"
+        cat "$OUT/rel/ko.log" "$OUT/rel/ko-check.log" "$OUT/rel/ko-neg.log" 2> /dev/null | tail -30 || true
+        fail=1
+    fi
+    # 한국어 팩 기술자 줄은 release.ps1과 voices.py가 같은 목록이어야 한다 (빠진 목소리는 매니페스트에 안 들어간다)
+    for vf in $(python3 -c 'import voices; print(" ".join(v.descriptor.split("/")[-1] for v in voices.VOICES if v.engine != "kokoro"))'); do
+        if ! grep -q "\"$vf\"" release.ps1 || [ ! -f "voice_lines/$vf" ]; then
+            echo "❌ release.ps1 또는 voice_lines에 $vf 가 없습니다 (voices.py 목소리)"
+            fail=1
+        fi
+    done
+
+    # 변경분 음성 팩 — 작은 가짜 팩 두 개(이전 test-v001 · 새 test-v002)와 변경분 zip을 pack_audio로 만들고,
+    # release.ps1이 매니페스트에 audio_delta_*를 쓰고 -AudioDir에서 변경분 zip을 확인하는지, 사용자 흐름이
+    # 전체 설치와 이전 팩 사용자의 변경분 설치를 둘 다 해내는지 (ReleaseCheck DeltaFlow) 본다
+    if python3 -I - "$OUT/rel/delta" > "$OUT/rel/delta-make.log" 2>&1 <<'DELTA'
+import os, sys
+sys.path.insert(0, "tools")
+import pack_audio as pa
+out = sys.argv[1]
+cache = os.path.join(out, "cache")
+os.makedirs(cache)
+first = ("_seg1_click.wav", "_seg1_tail.wav")
+old = {"_seg1_click.wav": 40, "_seg1_tail.wav": 40, "a_rfx3.wav": 900, "b_seg1.wav": 700}
+new = dict(old, **{"c_seg1.wav": 800, "d_rfx3.wav": 600})
+for n, z in new.items():
+    pa._wav(os.path.join(cache, n), z)
+prev_dir, pack_dir = os.path.join(out, "prev"), os.path.join(out, "pack")
+prev_assets = pa.build_pack(cache, "test-v001", prev_dir, old, 1500, first)
+assets = pa.build_pack(cache, "test-v002", pack_dir, new, 1500, first)
+delta = pa.build_delta(cache, "test-v002", "test-v001", pa.zip_entries(prev_dir, prev_assets), new, pack_dir, 1500)
+assert delta is not None
+text = "pack=test-v001\ntag=audio-test-v001\n" + "".join("asset={},{},{}\n".format(*a) for a in prev_assets)
+pa.write_atomic(os.path.join(out, "audio_pack.txt"), pa.rewrite_descriptor(text, "test-v002", "audio-test-v002", assets, delta))
+DELTA
+    then
+        DELTA_LINE=$(grep '^delta=' "$OUT/rel/delta/audio_pack.txt")
+        if python3 -I tools/pack_audio.py verify --dir "$OUT/rel/delta/pack" \
+                --descriptor "$OUT/rel/delta/audio_pack.txt" > "$OUT/rel/delta-verify.log" 2>&1 \
+            && "$PWSH" -NoProfile -NonInteractive -File release.ps1 -TestDllDir "$OUT/rel/dlls" \
+                -OutDir "$OUT/rel/ci4/assets" -Notes "변경분 검증" \
+                -AudioPackFile "$OUT/rel/delta/audio_pack.txt" -AudioDir "$OUT/rel/delta/pack" \
+                > "$OUT/rel/ci4.log" 2>&1 \
+            && grep -qx 'audio_delta_from=test-v001' "$OUT/rel/ci4/assets/teamradio56-release.txt" \
+            && grep -qx "audio_delta_asset=$(cut -d, -f2 <<< "$DELTA_LINE")" "$OUT/rel/ci4/assets/teamradio56-release.txt" \
+            && grep -qx "audio_delta_sha256=$(cut -d, -f3 <<< "$DELTA_LINE")" "$OUT/rel/ci4/assets/teamradio56-release.txt" \
+            && "$RUNNER" --release-check "$OUT/rel/delta/audio_pack.txt" \
+                --manifest "$OUT/rel/ci4/assets/teamradio56-release.txt" --audio-dir "$OUT/rel/delta/pack" \
+                > "$OUT/rel/ci4-check.log" 2>&1 \
+            && grep -q '변경분 test-v001 → test-v002 설치 흐름 확인' "$OUT/rel/ci4-check.log"; then
+            echo "✅ 변경분 음성 팩 — pack_audio verify · release.ps1 audio_delta_* · 이전 팩 사용자 변경분 설치"
+        else
+            echo "❌ 변경분 음성 팩 흐름 실패:"
+            cat "$OUT/rel/delta-verify.log" "$OUT/rel/ci4.log" "$OUT/rel/ci4-check.log" 2> /dev/null | tail -40 || true
+            fail=1
+        fi
+        # 변경분 zip을 빼먹은 -AudioDir은 release.ps1이 거부해야 한다
+        mkdir -p "$OUT/rel/delta/nodelta"
+        cp "$OUT/rel/delta/pack/"*of*.zip "$OUT/rel/delta/nodelta/"
+        if "$PWSH" -NoProfile -NonInteractive -File release.ps1 -TestDllDir "$OUT/rel/dlls" \
+            -OutDir "$OUT/rel/ci5/assets" -Notes "변경분 검증" \
+            -AudioPackFile "$OUT/rel/delta/audio_pack.txt" -AudioDir "$OUT/rel/delta/nodelta" \
+            > "$OUT/rel/ci5.log" 2>&1; then
+            echo "❌ release.ps1이 변경분 zip 없는 -AudioDir을 받아들였습니다"
+            fail=1
+        elif grep -q 'teamradio56_test_v002_from_test_v001.zip' "$OUT/rel/ci5.log"; then
+            echo "✅ release.ps1 — 변경분 zip 없는 -AudioDir 거부"
+        else
+            echo "❌ release.ps1이 변경분 zip 없는 -AudioDir을 다른 이유로 거부:"
+            tail -5 "$OUT/rel/ci5.log"
+            fail=1
+        fi
+    else
+        echo "❌ 변경분 음성 팩 가짜 팩 만들기 실패:"
+        cat "$OUT/rel/delta-make.log"
         fail=1
     fi
     if timeout 60 "$PWSH" -NoProfile -NonInteractive -File release.ps1 -Ci -TestDllDir "$OUT/rel/dlls" \
@@ -550,39 +740,26 @@ for replay in data/replays/*.jsonl.gz; do
         grep -E '^발화 |^❌' "$cov" || true
         fail=1
     fi
-done
 
-# 파이썬 단독 앱의 한국어 무전 — C#은 더 이상 대조하지 않지만, 파이썬 쪽이 깨지지 않게
-# 멘트 풀 덤프·퍼즈 규칙(band none → NONE)·리플레이 실행만 확인한다
-echo
-echo "▶ 파이썬 전용 ko 스모크 (멘트 풀 · 퍼즈 규칙 · 리플레이 실행, C# 대조 없음)"
-ko_ok=1
-python3 tools/dump_pregen.py --lang ko --out "$OUT/py_pregen_ko.txt" || ko_ok=0
-[ -s "$OUT/py_pregen_ko.txt" ] || ko_ok=0
-if python3 tools/coverage_fuzz.py eval --cases "$OUT/fuzz_cases.jsonl" --lang ko \
-    --out "$OUT/fuzz_py_ko.tsv" > "$OUT/fuzz_ko.log" 2>&1; then
-    python3 tools/coverage_fuzz.py check --py "$OUT/fuzz_py_ko.tsv" --lang ko \
-        >> "$OUT/fuzz_ko.log" 2>&1 || ko_ok=0
-else
-    ko_ok=0
-fi
-for replay in data/replays/*.jsonl.gz; do
-    name=$(basename "$replay" .jsonl.gz)
-    if ! python3 tools/replay_calls.py --replay "$replay" --lang ko \
-        --out "$OUT/py_${name}_ko.jsonl" 2> "$OUT/py_${name}_ko.log" \
-        || [ ! -s "$OUT/py_${name}_ko.jsonl" ]; then
-        echo "   ko 리플레이 실패: $name"
-        cat "$OUT/py_${name}_ko.log"
-        ko_ok=0
+    # 한국어 — 같은 리플레이를 ko로: 파이썬 ↔ C# 콜 대조 + 한국어 음성 팩 커버리지 100%
+    echo
+    echo "▶ 리플레이: $name (ko — 콜 대조 · 음성 팩 커버리지)"
+    python3 tools/replay_calls.py --replay "$replay" --lang ko \
+        --out "$OUT/py_${name}_ko.jsonl" 2> "$OUT/py_${name}_ko.log" || { cat "$OUT/py_${name}_ko.log"; fail=1; }
+    "$RUNNER" --lang ko --replay "$replay" --out "$OUT/cs_${name}_ko.jsonl" 2> /dev/null || fail=1
+    if ! python3 tools/compare_calls.py \
+        "$OUT/py_${name}_ko.jsonl" "$OUT/cs_${name}_ko.jsonl"; then
+        fail=1
+    fi
+    cov_ko="$OUT/cov_${name}_ko.txt"
+    if "$RUNNER" --lang ko --replay "$replay" --coverage --tier 3 --min 100 > "$cov_ko"; then
+        echo "✅ ko $(grep '^발화 ' "$cov_ko")"
+    else
+        echo "❌ ko 커버리지 미달 — 미스 멘트:"
+        grep -E '^  miss |빠진 문장' "$cov_ko" | head -40 || true
+        fail=1
     fi
 done
-if [ "$ko_ok" = 1 ]; then
-    echo "✅ 파이썬 ko — 멘트 $(wc -l < "$OUT/py_pregen_ko.txt")개, 퍼즈 규칙 통과, 리플레이 $(ls data/replays/*.jsonl.gz | wc -l)개 실행"
-else
-    echo "❌ 파이썬 ko 스모크 실패:"
-    cat "$OUT/fuzz_ko.log" 2> /dev/null | tail -20 || true
-    fail=1
-fi
 
 echo
 if [ "$fail" -ne 0 ]; then

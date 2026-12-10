@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using TeamRadio56.Core.Telemetry;
 
 namespace TeamRadio56.Core.Logic
 {
@@ -81,7 +82,7 @@ namespace TeamRadio56.Core.Logic
                     {
                         int h = m / 60;
                         return Messages.Get("milestone_hours", "h", h,
-                            "s", h > 1 ? "s" : "");
+                            "s", (h > 1 && !Messages.IsKo) ? "s" : "");
                     }
                     return Messages.Get("milestone_minutes", "m", m);
                 }
@@ -393,7 +394,7 @@ namespace TeamRadio56.Core.Logic
         {
             // 클래스 호칭 전부 — 모르는 클래스는 {cls} 없는 변형만 말하므로(LinesFor) 빈 호칭
             // 조합은 만들지 않는다 (voice.iter_pregen_texts)
-            string[] classes = VehicleClass.AllDisplays;
+            string[] classes = Messages.AllClassDisplays();
 
             var slotValues = new List<KeyValuePair<string, List<Dictionary<string, string>>>>();
 
@@ -657,6 +658,17 @@ namespace TeamRadio56.Core.Logic
         public const int SegTyreHotMin = SpeechDomain.SegTyreHotMin, SegTyreHotMax = SpeechDomain.SegTyreHotMax;
         public const int SegTyreLapsMin = SpeechDomain.SegTyreLapsMin, SegTyreLapsMax = SpeechDomain.SegTyreLapsMax;
         public static readonly string[] SegMultiClasses = SpeechDomain.MultiClasses;
+
+        /// <summary>
+        /// 다중 차량 종합의 차 이름 전부 — 클래스 호칭(지금 언어) + 모르는 클래스의 중립어
+        /// (voice._multi_class_names). en은 SegMultiClasses와 같은 값·순서.
+        /// </summary>
+        public static string[] MultiClassNames()
+        {
+            var names = new List<string>(Messages.AllClassDisplays());
+            names.Add(Messages.Get("multi_car"));
+            return names.ToArray();
+        }
         public const int SegMultiMaxCars = SpeechDomain.MultiMaxCars;
         public const int SegDentMaxZones = SpeechDomain.DentMaxZones;
         // 2단계 — 차량 상태/연료 세이브/세션 브리핑
@@ -793,7 +805,8 @@ namespace TeamRadio56.Core.Logic
                 }
             }
             // 다중 차량 — TrafficAnalyzer.ComposeMulti (절 하나 = 한 문장)
-            foreach (string c in SegMultiClasses)
+            string[] multiClasses = MultiClassNames();
+            foreach (string c in multiClasses)
             {
                 foreach (string key in new[] { "multi_alongside_left", "multi_alongside_right",
                                                "multi_alongside" })
@@ -802,7 +815,7 @@ namespace TeamRadio56.Core.Logic
             yield return U(Messages.Get("multi_ahead_clear"));
             for (int k = 1; k <= SegMultiMaxCars; k++)
             {
-                foreach (List<string> classes in Permutations(SegMultiClasses, k))
+                foreach (List<string> classes in Permutations(multiClasses, k))
                 {
                     foreach (int[] counts in Counts(k, SegMultiMaxCars))
                     {

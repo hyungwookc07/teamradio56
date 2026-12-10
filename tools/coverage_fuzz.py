@@ -11,10 +11,10 @@
 케이스 한 줄: {"id", "kind", "band": in|out|none, "args"} — band는 생성 시 도메인 술어로 정한다.
 결과 TSV: id, kind, band, tone, outcome, text (탭·줄바꿈 이스케이프).
 outcome: WHOLE | SEG | SUPPRESS:<규칙> | DROP:<정책> | MISS:<처음 빠진 문장> | NONE
-(ko는 음성 팩이 없으므로 발화 행의 outcome이 "-". C# 플러그인 무전은 영어 고정이라
- C# 미러는 en만 — ko는 --cs 없이 파이썬 규칙만 확인한다).
+가상 음성 팩은 그 언어의 목소리 팩 — en은 kokoro bm_george, ko는 supertonic3 M1
+(F4 팩은 같은 문장 집합에 키만 다르다). C# 미러도 같은 언어로 (--lang).
 
-게이트 (en):
+게이트 (en·ko):
   1) MISS 없음   2) band in → WHOLE|SEG
   3) band out → SUPPRESS, WHOLE/SEG(클램프), 허용 목록의 DROP만
   4) band none → NONE   5) 공통 kind는 파이썬 TSV == C# TSV (--cs를 줬을 때, en)
@@ -472,10 +472,11 @@ def _evaluate_case(kind: str, a: dict, ctx: dict):
         if call is None:
             return ("none",)
         lines = ctx["pool"].lines_for(call[0], a["tone"], call[1])
-        if a["line"] >= len(lines):
+        if not lines:
             return ("none",)
+        # 케이스는 en 풀의 줄 수로 만든다 — 줄이 더 적은 언어(ko)는 돌려 쓴다 (en은 그대로)
         try:
-            return ("voice", a["tone"], lines[a["line"]].format(**call[1]))
+            return ("voice", a["tone"], lines[a["line"] % len(lines)].format(**call[1]))
         except (KeyError, IndexError):
             return ("none",)
     # 억제 판단은 분석기의 순수 함수가 한다 (하네스는 임계 미만 = NONE만 가른다) —
@@ -667,18 +668,18 @@ def evaluate(cases_path: str, lang: str, out_path: str) -> int:
 
     ctx["voice_gen"] = make_gen
 
-    names: set = set()
-    if lang == "en":
-        sys.path.insert(0, os.path.join(ROOT, "tools"))
-        import pack_audio
-        names = pack_audio.expected_names(PACK_TIERS)
-        set_language(lang)
+    import voices
+    voice = voices.get("ko-m1" if lang == "ko" else "en-george")
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import pack_audio
+    names = pack_audio.expected_names(PACK_TIERS, voice.id)
+    set_language(lang)
     memo: dict = {}
 
     def classify(tone, text):
         k = (tone, text)
         if k not in memo:
-            kind, val = tts.kokoro_plan("", "bm_george", tone, text,
+            kind, val = tts.kokoro_plan("", voice.key_voice, tone, text,
                                         exists=lambda p: os.path.basename(p) in names)
             memo[k] = "WHOLE" if kind == "fx" else "SEG" if kind == "seg" else f"MISS:{val}"
         return memo[k]
@@ -693,10 +694,10 @@ def evaluate(cases_path: str, lang: str, out_path: str) -> int:
             tone, text = "", ""
             if r[0] == "voice":
                 tone, text = r[1], r[2]
-                outcome = classify(tone, text) if lang == "en" else "-"
+                outcome = classify(tone, text)
             elif r[0] == "drop":
                 tone, text = r[2], r[3]
-                outcome = f"DROP:{r[1]}" if lang == "en" else "-"
+                outcome = f"DROP:{r[1]}"
             elif r[0] == "suppress":
                 outcome = f"SUPPRESS:{r[1]}"
             elif r[0] == "llm":
@@ -725,7 +726,7 @@ def check(py_path: str, cs_path: str | None, lang: str, report_only_miss: bool) 
     py = _read_tsv(py_path)
     fail = 0
 
-    # 5) 파이썬 ↔ C# — 공통 kind 행이 바이트 단위로 같아야 한다 (C# 미러는 en만)
+    # 5) 파이썬 ↔ C# — 공통 kind 행이 바이트 단위로 같아야 한다
     shared = {i: r for i, r in py.items() if r[1] not in PY_ONLY}
     cs = _read_tsv(cs_path) if cs_path else None
     diff = [i for i in shared if cs.get(i) != shared[i]] if cs is not None else []
@@ -754,10 +755,6 @@ def check(py_path: str, cs_path: str | None, lang: str, report_only_miss: bool) 
         elif band == "out" and head in st:
             st[head] += 1
         if kind == "llm_gate":
-            continue
-        if lang != "en":
-            if band == "none" and outcome != "NONE":
-                bad.append((i, kind, band, outcome, "band none인데 발화"))
             continue
         if band == "in":
             st["in"] += 1
@@ -803,8 +800,8 @@ def check(py_path: str, cs_path: str | None, lang: str, report_only_miss: bool) 
         print(f"❌ 퍼즈 규칙 위반 {len(bad)}건 ({lang}):")
         for b in bad[:15]:
             print("   ", b)
-    elif lang == "en":
-        print("✅ 퍼즈 규칙 통과 (en)" + (" — 미스는 보고만" if report_only_miss and misses else ""))
+    else:
+        print(f"✅ 퍼즈 규칙 통과 ({lang})" + (" — 미스는 보고만" if report_only_miss and misses else ""))
     return fail
 
 
@@ -821,7 +818,7 @@ def main() -> int:
     c = sub.add_parser("check")
     c.add_argument("--py", required=True)
     c.add_argument("--cs", default=None,
-                   help="C# --fuzz-eval TSV (en). 없으면 파이썬 규칙만 확인")
+                   help="C# --fuzz-eval TSV (같은 --lang). 없으면 파이썬 규칙만 확인")
     c.add_argument("--lang", default="en")
     c.add_argument("--report-only-miss", action="store_true")
     args = ap.parse_args()

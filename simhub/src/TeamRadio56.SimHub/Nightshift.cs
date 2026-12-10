@@ -26,19 +26,29 @@ using VoiceRoute = TeamRadio56.Core.Logic.VoiceRoute;
 using PregenSentences = TeamRadio56.Core.Logic.PregenSentences;
 using PhraseLines = TeamRadio56.Core.Logic.PhraseLines;
 using RadioVoice = TeamRadio56.Core.Logic.RadioVoice;
+using RadioVoiceInfo = TeamRadio56.Core.Logic.RadioVoiceInfo;
+using RadioVoices = TeamRadio56.Core.Logic.RadioVoices;
+using Messages = TeamRadio56.Core.Logic.Messages;
 using RecentCall = TeamRadio56.Core.Logic.RecentCall;
 using SpeakResult = TeamRadio56.Core.Logic.SpeakResult;
+using DashData = TeamRadio56.Core.Data.DashData;
 using OverlayState = TeamRadio56.Core.Logic.OverlayState;
 using AudioPack = TeamRadio56.Core.Update.AudioPack;
 using HttpDownloader = TeamRadio56.Core.Update.HttpDownloader;
 using UpdateController = TeamRadio56.Core.Update.UpdateController;
 using UpdateService = TeamRadio56.Core.Update.UpdateService;
 using UpdateState = TeamRadio56.Core.Update.UpdateState;
+using DashCatalog = TeamRadio56.Core.Dashboards.DashCatalog;
+using DashController = TeamRadio56.Core.Dashboards.DashController;
+using DashRecords = TeamRadio56.Core.Dashboards.DashRecords;
 
 namespace TeamRadio56.SimHub
 {
     /// <summary>
-    /// teamradio56 SimHub 플러그인.
+    /// Nightshift SimHub 플러그인 — Nightshift 대시보드 시리즈의 플러그인. 지금은 팀라디오
+    /// (예전 teamradio56 플러그인) 모듈이 들어 있고, 대시보드용 데이터·대시 설치는 다음 단계
+    /// (docs/NIGHTSHIFT.md). 클래스 이름이 SimHub 속성의 앞머리라 속성은 "Nightshift.이름"으로 보인다.
+    /// DLL·설정 파일·로그·뮤텍스 이름은 예전 그대로 둔다 — 깔린 업데이터가 두 DLL 이름만 바꾼다.
     ///
     /// SimHub은 호스팅(자동 실행 / 설정 UI / 배포)을 맡고, 텔레메트리는
     /// 공유 메모리에서 직접 읽는다 — LMU 전용 필드(덴트 존/충격 크기/
@@ -53,10 +63,10 @@ namespace TeamRadio56.SimHub
     /// 음성 팩이 없으면 소리 없이 자막·최근 무전에만 — 다른 목소리로 대신 읽지 않는다.
     /// (파이썬 엔진·온라인 TTS·Windows 음성·한국어 무전은 파이썬 단독 앱에만 있다.)
     /// </summary>
-    [PluginDescription("LMU·iRacing 레이스 엔지니어 음성 무전 — 상황을 판단해 팀라디오로 불러준다")]
-    [PluginAuthor("teamradio56")]
-    [PluginName("teamradio56")]
-    public class TeamRadio56Plugin : IPlugin, IDataPlugin, IWPFSettingsV2
+    [PluginDescription("Nightshift 대시보드 시리즈의 SimHub 플러그인 — LMU·iRacing 레이스 엔지니어 무전(팀라디오)")]
+    [PluginAuthor("Nightshift")]
+    [PluginName("Nightshift")]
+    public class Nightshift : IPlugin, IDataPlugin, IWPFSettingsV2
     {
         public const string Version = "0.20.1-lite";
 
@@ -91,6 +101,8 @@ namespace TeamRadio56.SimHub
         private readonly object _appliedGate = new object();
         // 오버레이 프로퍼티용 실시간 상태 — 공유 메모리에서 직접
         private readonly OverlayState _overlay = new OverlayState();
+        // Data 모듈 — 대시용 계산 값, 공유 메모리에서 직접 (팀라디오와 무관)
+        private readonly DashData _data = new DashData();
         private DateTime _nextPoll = DateTime.MinValue;
         private bool _wasConnected;
         private bool _layoutOk;
@@ -104,6 +116,10 @@ namespace TeamRadio56.SimHub
 
         /// <summary>업데이트 확인·설치 (설정 화면이 쓴다). 초기화 실패 시 null.</summary>
         public UpdateController Updater { get { return _updater; } }
+
+        private DashController _dashboards;
+        /// <summary>Dashboards 모듈 — 대시보드 탭이 쓴다. 플러그인 폴더를 모르면 null.</summary>
+        public DashController Dashboards { get { return _dashboards; } }
 
         /// <summary>설정 — SimHub 좌측 메뉴에서 편집, DLL 옆 파일에 저장.</summary>
         public PluginSettings Settings { get; private set; }
@@ -180,9 +196,73 @@ namespace TeamRadio56.SimHub
                 SaveSettings();
                 ShutdownBuiltin();
                 ClaimVoice(false);
-                InitBuiltin();
+                if (RadioOn)
+                    InitBuiltin();
                 // 재시작을 "새 연결"로 오인하지 않게
                 _wasConnected = _reader.Connected;
+            }
+            RecheckForVoice();
+        }
+
+        /// <summary>
+        /// 무전 목소리를 바꿔 엔진을 다시 띄웠으면 그 목소리의 음성 팩으로 업데이트를 다시 확인한다 —
+        /// [음성 팩 업데이트]가 새 목소리 팩을 가리키게 (자동 확인을 끈 사용자는 [업데이트 확인]으로).
+        /// </summary>
+        private void RecheckForVoice()
+        {
+            UpdateController u = _updater;
+            PluginSettings s = Settings;
+            if (u == null || s == null || !s.CheckUpdates)
+                return;
+            UpdateState st = u.State;
+            string voice = CurrentVoice().Id;
+            if (st.Busy || (st.Check != null && st.Check.Latest.Voice == voice))
+                return;
+            FileLog.Info("무전 목소리 {0} — 그 목소리의 음성 팩으로 업데이트를 다시 확인합니다", voice);
+            u.StartCheck();
+        }
+
+        /// <summary>설정의 무전 목소리 (모르는 값이면 영어 기본).</summary>
+        public RadioVoiceInfo CurrentVoice()
+        {
+            PluginSettings s = Settings;
+            return RadioVoices.Get(s != null ? s.RadioVoice : null);
+        }
+
+        /// <summary>팀라디오 모듈이 켜져 있나 (설정 RadioEnabled).</summary>
+        private bool RadioOn
+        {
+            get { PluginSettings s = Settings; return s == null || s.RadioEnabled; }
+        }
+
+        /// <summary>
+        /// 팀라디오 모듈 켜기/끄기 — 설정 화면이 백그라운드 스레드에서 부른다 (엔진을 내릴 때
+        /// 보이스 워커 정지를 기다린다). 끄면 엔진·음성 워커·뮤텍스를 모두 내려 CPU도 소리도 쓰지 않는다.
+        /// 오버레이의 스포터·순위 속성은 엔진과 따로 공유 메모리에서 계산하므로 그대로 나온다.
+        /// </summary>
+        public void SetRadioEnabled(bool on)
+        {
+            lock (_restartGate)
+            {
+                PluginSettings settings = Settings;
+                if (_ending || settings == null)
+                    return;
+                settings.RadioEnabled = on;
+                SaveSettings();
+                if (on)
+                {
+                    if (_chief != null)
+                        return;
+                    InitBuiltin();
+                    _wasConnected = _reader.Connected;
+                    FileLog.Info("팀라디오 켜짐");
+                }
+                else
+                {
+                    ShutdownBuiltin();
+                    ClaimVoice(false);
+                    FileLog.Info("팀라디오 꺼짐 — 무전 엔진을 내렸습니다");
+                }
             }
         }
 
@@ -214,6 +294,9 @@ namespace TeamRadio56.SimHub
 
         /// <summary>음성 팩(오디오 캐시) 진단 — 설정 화면 엔진 섹션에 표시.</summary>
         public string BuiltinCacheDir { get; private set; }
+
+        /// <summary>지금 엔진의 무전 목소리 (RadioVoices ID) — 엔진을 만들 때 정해진다.</summary>
+        public string EngineVoiceId { get; private set; }
         public int BuiltinCacheCount { get; private set; }
 
         // 지금 엔진이 시작할 때 읽은 설정의 지문 (InitBuiltin) — 엔진이 없으면 null
@@ -245,15 +328,15 @@ namespace TeamRadio56.SimHub
         private static string EngineInputs(PluginSettings s)
         {
             return string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "{0:0.###}|{1}|{2:0.###}|{3:0.###}|{4}|{5}|{6}|{7}|{8}|{9}",
+                "{0:0.###}|{1}|{2:0.###}|{3:0.###}|{4}|{5}|{6}|{7}|{8}|{9}|{10}",
                 s.CooldownScale, s.RequireRealtime, s.AlongsideMeters, s.StartSpotterSeconds,
                 s.SideInvert, s.TrafficRaceOnly, s.LapTimeEveryLap, s.StatusEveryLaps,
-                s.AudioCacheDir ?? "", s.SpotterCalls);
+                s.AudioCacheDir ?? "", s.SpotterCalls, RadioVoices.Get(s.RadioVoice).Id);
         }
 
         // -- IWPFSettingsV2 --------------------------------------------------
 
-        public string LeftMenuTitle { get { return "teamradio56"; } }
+        public string LeftMenuTitle { get { return "Nightshift"; } }
 
         public ImageSource PictureIcon { get { return PluginIcon.Get(); } }
 
@@ -272,6 +355,7 @@ namespace TeamRadio56.SimHub
             CleanupUpdateLeftovers();
             // 엔진 초기화보다 먼저 — 이후 단계가 실패해도 설정 화면에서 업데이트는 할 수 있게
             InitUpdater();
+            InitDashboards();
 
             string layoutError = Rf2SharedMemoryReader.VerifyLayout();
             _layoutOk = layoutError == null;
@@ -302,16 +386,27 @@ namespace TeamRadio56.SimHub
             AttachOverlayProperties();
 
             lock (_restartGate)
-                InitBuiltin();
+            {
+                if (RadioOn)
+                    InitBuiltin();
+                else
+                    FileLog.Info("팀라디오 꺼짐 — 무전 엔진을 띄우지 않습니다");
+            }
             FileLog.Info("초기화 완료. 로그: {0} / 설정: {1}", FileLog.Path, SettingsStore.Path);
         }
+
+        /// <summary>
+        /// 이번 시작에 .old로 비켜 둔 예전 이름의 DLL(TeamRadio56.*.dll) 개수. 0보다 크면 이번 SimHub
+        /// 실행에는 옛 플러그인도 떠 있다 — 설정 화면 맨 위에 다시 시작하라는 안내를 띄운다.
+        /// </summary>
+        public static int LegacyDllsRetired { get; private set; }
 
         /// <summary>플러그인 DLL이 있는 폴더 (SimHub 설치 폴더). 알 수 없으면 null.</summary>
         public static string PluginDirectory()
         {
             try
             {
-                string location = typeof(TeamRadio56Plugin).Assembly.Location;
+                string location = typeof(Nightshift).Assembly.Location;
                 return string.IsNullOrEmpty(location)
                     ? null : System.IO.Path.GetDirectoryName(location);
             }
@@ -332,6 +427,14 @@ namespace TeamRadio56.SimHub
                     int removed = UpdateService.CleanupOnStartup(dir);
                     if (removed > 0)
                         FileLog.Info("이전 업데이트의 .old DLL {0}개 정리", removed);
+                    // teamradio56 시절 이름(TeamRadio56.*.dll)이 남아 있으면 옛 플러그인이 같이 뜬다 — 비켜 둔다
+                    int retired = UpdateService.RetireLegacyDlls(dir, typeof(Nightshift).Assembly.Location);
+                    if (retired > 0)
+                    {
+                        LegacyDllsRetired = retired;
+                        FileLog.Warn("예전 이름의 DLL(TeamRadio56.*.dll) " + retired + "개를 .old로 비켰습니다 — "
+                                     + "SimHub을 다시 시작하면 Nightshift만 뜹니다");
+                    }
                 }
                 string temp = UpdateController.TempWorkDir();
                 if (System.IO.Directory.Exists(temp))
@@ -340,6 +443,35 @@ namespace TeamRadio56.SimHub
             catch (Exception ex)
             {
                 FileLog.Warn("업데이트 잔여 파일 정리 실패 (무시): " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 대시보드 모듈 — SimHub 폴더의 DashTemplates 에 사이트의 SimHub 대시를 설치·업데이트한다. 시작할 때는
+        /// 아무것도 받지 않는다: 대시보드 탭을 처음 열 때 목록을 받는다.
+        /// </summary>
+        private void InitDashboards()
+        {
+            try
+            {
+                string dir = PluginDirectory();
+                if (dir == null)
+                {
+                    FileLog.Warn("플러그인 폴더를 알 수 없어 대시보드 기능을 끕니다");
+                    return;
+                }
+                _dashboards = new DashController(
+                    System.IO.Path.Combine(dir, "DashTemplates"),
+                    System.IO.Path.Combine(dir, DashRecords.FileName),
+                    System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nightshift-dashboards"),
+                    new HttpDownloader { UserAgent = "nightshift/" + Version },
+                    new Uri(DashCatalog.DefaultUrl),
+                    Version);
+            }
+            catch (Exception ex)
+            {
+                _dashboards = null;
+                FileLog.Error("대시보드 기능 초기화 실패 (플러그인은 그대로 동작)", ex);
             }
         }
 
@@ -353,8 +485,9 @@ namespace TeamRadio56.SimHub
                     FileLog.Warn("플러그인 폴더를 알 수 없어 업데이트 기능을 끕니다");
                     return;
                 }
-                var service = new UpdateService(new HttpDownloader { UserAgent = "teamradio56/" + Version });
-                _updater = new UpdateController(service, Version, dir, UpdateCacheDir);
+                var service = new UpdateService(new HttpDownloader { UserAgent = "nightshift/" + Version });
+                _updater = new UpdateController(service, Version, dir, UpdateCacheDir,
+                                                () => CurrentVoice().Id);
                 _updater.CheckAttempted += at =>
                 {
                     PluginSettings s = Settings;
@@ -365,9 +498,10 @@ namespace TeamRadio56.SimHub
                 };
                 _updater.Changed += OnUpdaterChanged;
                 // 음성 팩이 없으면 [음성 팩 업데이트]가 확인 결과를 기다리지 않게 하루 주기와 무관하게 확인
+                // — 팀라디오가 꺼져 있으면 음성 팩은 필요 없다 (켤 때 설정 화면이 확인부터 한다)
                 string cacheDir = UpdateCacheDir();
-                bool packMissing = !VoicePolicy.PackUsable(
-                    VoicePolicy.KokoroPackState(cacheDir, new VoiceCache(cacheDir)));
+                bool packMissing = RadioOn && !VoicePolicy.PackUsable(
+                    VoicePolicy.KokoroPackState(cacheDir, new VoiceCache(cacheDir, CurrentVoice().KeyVoice)));
                 bool due = UpdateService.IsCheckDue(Settings.LastUpdateCheck, DateTime.UtcNow);
                 if (Settings.CheckUpdates && (due || packMissing))
                 {
@@ -422,11 +556,16 @@ namespace TeamRadio56.SimHub
 
         /// <summary>
         /// 음성 팩(오디오 캐시) 폴더 결정 — 엔진과 업데이터가 같은 함수를 써야 업데이터가
-        /// 엔진이 찾는 곳에 설치한다. 명시 설정이 최우선, 비어 있거나 없으면 자동 탐색,
-        /// 그래도 없으면 DLL 옆 audio_cache ([음성 팩 업데이트]가 만든다).
+        /// 엔진이 찾는 곳에 설치한다. 영어 팩: 명시 설정이 최우선, 비어 있거나 없으면 자동 탐색,
+        /// 그래도 없으면 DLL 옆 audio_cache ([음성 팩 업데이트]가 만든다). 한국어 목소리 팩은
+        /// 영어 팩 자리 옆에 목소리 꼬리를 붙인 폴더 (명시 설정 + "_ko_m1", 아니면 DLL 옆
+        /// audio_cache_ko_m1) — 목소리를 바꿔도 받아 둔 다른 목소리 팩은 그대로 남는다.
         /// </summary>
         private string ResolveCacheDir(bool forEngine)
         {
+            RadioVoiceInfo voice = CurrentVoice();
+            if (voice.FolderSuffix.Length > 0)
+                return VoiceCacheDir(voice);
             PluginSettings settings = Settings;
             if (settings != null && !string.IsNullOrEmpty(settings.AudioCacheDir))
             {
@@ -441,6 +580,23 @@ namespace TeamRadio56.SimHub
                 return found;
             string dllDir = PluginDirectory();
             return dllDir != null ? System.IO.Path.Combine(dllDir, "audio_cache") : null;
+        }
+
+        /// <summary>영어가 아닌 목소리의 팩 폴더 — 명시 설정 폴더 옆, 아니면 DLL 옆 audio_cache + 꼬리.</summary>
+        private string VoiceCacheDir(RadioVoiceInfo voice)
+        {
+            PluginSettings settings = Settings;
+            string baseDir = settings != null && !string.IsNullOrEmpty(settings.AudioCacheDir)
+                ? settings.AudioCacheDir.TrimEnd('\\', '/')
+                : null;
+            if (string.IsNullOrEmpty(baseDir))
+            {
+                string dllDir = PluginDirectory();
+                if (dllDir == null)
+                    return null;
+                baseDir = System.IO.Path.Combine(dllDir, "audio_cache");
+            }
+            return baseDir + voice.FolderSuffix;
         }
 
         public void DataUpdate(PluginManager pluginManager, ref GameData data)
@@ -487,6 +643,10 @@ namespace TeamRadio56.SimHub
         {
             // 이 엔진이 읽는 설정 — 설정 화면의 "설정이 바뀌었습니다" 안내 기준 (EngineSettingsPending)
             _engineInputs = EngineInputs(Settings);
+            // 무전 언어는 목소리가 정한다 — 분석기·멘트 풀(PhrasePool)을 만들기 전에
+            RadioVoiceInfo voice = CurrentVoice();
+            Messages.SetLanguage(voice.Lang);
+            EngineVoiceId = voice.Id;
             var cfg = new EngineSettings
             {
                 CooldownScale = Settings.CooldownScale,
@@ -533,7 +693,7 @@ namespace TeamRadio56.SimHub
             _installedPack = installed;
             BuiltinCacheDir = cacheDir;
             BuiltinCacheCount = cacheFiles;
-            FileLog.Info("내장(C#) 엔진 — 분석기 9종, 영어 무전. 음성 팩 폴더: {0}",
+            FileLog.Info("내장(C#) 엔진 — 분석기 9종, 무전 목소리 " + voice.Id + " (" + voice.Lang + "). 음성 팩 폴더: {0}",
                 !exists ? (cacheDir ?? "?") + " (없음)"
                         : cacheDir + " (팩 " + (installed ?? "표식 없음") + ", 무전 효과본 " + cacheFiles
                           + "개, 문장 세그먼트 " + segFiles + "개, 조립 자산 "
@@ -570,16 +730,17 @@ namespace TeamRadio56.SimHub
         }
 
         /// <summary>
-        /// kokoro 음성 팩으로 말하는 발화기를 만든다 — 팩 상태는 엔진 시작 때 한 번 정한다.
+        /// 고른 목소리의 음성 팩으로 말하는 발화기를 만든다 — 팩 상태는 엔진 시작 때 한 번 정한다.
         /// 팩이 없어도 만든다: 모든 콜이 무음(자막·최근 무전만)으로 기록된다. 쓸 수 없는
         /// 팩(none/incomplete)이면 폴더에 남은 클립도 재생하지 않는다 (VoicePolicy.CreateRoute).
         /// </summary>
         private RadioVoice CreateRadio(out AudioSink player, out string packState)
         {
             string cacheDir = ResolveCacheDir(true);
-            VoiceRoute route = VoicePolicy.CreateRoute(cacheDir, out packState);
+            RadioVoiceInfo voice = CurrentVoice();
+            VoiceRoute route = VoicePolicy.CreateRoute(cacheDir, voice.KeyVoice, out packState);
             string note = VoicePolicy.PackNote(packState);
-            FileLog.Info("목소리: kokoro 음성 팩 (상태 " + packState
+            FileLog.Info("목소리: " + voice.Id + " 음성 팩 (" + voice.Engine + " " + voice.Name + ", 상태 " + packState
                          + (note != null ? " — " + note : "")
                          + (route.PackUsable ? "" : ", 이번 세션 무음") + ")");
             player = new AudioSink();
@@ -619,29 +780,75 @@ namespace TeamRadio56.SimHub
             _overlay.Update(snap, alongside, invert);
         }
 
+        private void UpdateData(Snapshot snap)
+        {
+            if (!_reader.Connected || snap == null)
+                _data.Reset();
+            else
+                _data.Update(snap);
+        }
+
+        /// <summary>SimHub에 낸 속성 하나 — 설정 화면의 데이터 탭이 같은 목록으로 지금 값을 보여 준다.</summary>
+        public sealed class ExposedProperty
+        {
+            public ExposedProperty(PropertyGroup group, string name, Func<object> read)
+            {
+                Group = group;
+                Name = name;
+                Read = read;
+            }
+
+            public PropertyGroup Group { get; }
+
+            /// <summary>"Car.Class" — SimHub·대시에서는 "Nightshift.Car.Class".</summary>
+            public string Name { get; }
+
+            public Func<object> Read { get; }
+        }
+
+        public enum PropertyGroup { Connection, Data, Overlay, Radio }
+
+        private readonly List<ExposedProperty> _exposed = new List<ExposedProperty>();
+
+        /// <summary>낸 속성 전부, 낸 순서대로 (데이터 탭용).</summary>
+        public IReadOnlyList<ExposedProperty> ExposedProperties => _exposed;
+
+        /// <summary>속성을 SimHub에 내고 데이터 탭 목록에도 올린다 — 둘이 어긋나지 않게 한 곳에서.</summary>
+        private void Expose<T>(PropertyGroup group, string name, Func<T> read)
+        {
+            this.AttachDelegate(name, read);
+            _exposed.Add(new ExposedProperty(group, name, () => read()));
+        }
+
         /// <summary>
-        /// Dash Studio/LED 등에서 쓸 프로퍼티 노출. 이름은
-        /// "TeamRadio56Plugin.이름"으로 보인다.
+        /// Dash Studio/LED 등에서 쓸 프로퍼티 노출. 이름은 "Nightshift.이름"으로 보인다 (클래스 이름이 앞머리).
+        /// Radio.* 는 무전 엔진이 낸 것이라 팀라디오가 꺼져 있으면 비거나 false. Spotter.*·Race.* 는 엔진과
+        /// 따로 공유 메모리에서 계산해 팀라디오를 꺼도 나온다 (모르면 -1·0). Data 모듈 속성(Car.Class …)은
+        /// 모르면 null — 목록은 docs/NIGHTSHIFT.md 의 Data 절. 예전 TeamRadio56Plugin.* 이름은 없다.
+        /// 데이터 탭의 설명은 Loc 의 "prop_" + 이름(점은 _, 소문자) 키 — 속성을 더하면 그 키도 더한다
+        /// (build-check 가 본다).
         /// </summary>
         private void AttachOverlayProperties()
         {
-            this.AttachDelegate("Connected", () => IsConnected);
-            // 항상 "builtin" — 예전 대시보드 바인딩이 깨지지 않게 남겨 둔다
-            this.AttachDelegate("EngineMode", () => "builtin");
-            this.AttachDelegate("InSession", () => _overlay.InSession);
-            this.AttachDelegate("LastRadio", () => LastRadioText());
-            this.AttachDelegate("LastRadioAgeSec", () => LastRadioAgeSec());
-            this.AttachDelegate("LastRadioDropped", () => LastRadioDropped());
-            this.AttachDelegate("SpotterLeft", () => _overlay.SpotterLeft);
-            this.AttachDelegate("SpotterRight", () => _overlay.SpotterRight);
-            this.AttachDelegate("NearestAheadM", () => _overlay.NearestAheadM);
-            this.AttachDelegate("NearestBehindM", () => _overlay.NearestBehindM);
-            this.AttachDelegate("GapAheadSec", () => _overlay.GapAheadSec);
-            this.AttachDelegate("GapBehindSec", () => _overlay.GapBehindSec);
-            this.AttachDelegate("Position", () => _overlay.Position);
-            this.AttachDelegate("ClassPosition", () => _overlay.ClassPosition);
-            this.AttachDelegate("HasDamage", () => HasIssue("damage"));
-            this.AttachDelegate("HasFuelIssue", () => HasIssue("fuel"));
+            _exposed.Clear();
+            Expose(PropertyGroup.Connection, "Connected", () => IsConnected);
+            Expose(PropertyGroup.Connection, "InSession", () => _overlay.InSession);
+            Expose(PropertyGroup.Data, "Car.Class", () => _data.CarClass);
+            Expose(PropertyGroup.Data, "Fuel.Pct", () => _data.FuelPct);
+            Expose(PropertyGroup.Data, "PitLimiter", () => _data.PitLimiter);
+            Expose(PropertyGroup.Overlay, "Spotter.Left", () => _overlay.SpotterLeft);
+            Expose(PropertyGroup.Overlay, "Spotter.Right", () => _overlay.SpotterRight);
+            Expose(PropertyGroup.Overlay, "Spotter.NearestAheadM", () => _overlay.NearestAheadM);
+            Expose(PropertyGroup.Overlay, "Spotter.NearestBehindM", () => _overlay.NearestBehindM);
+            Expose(PropertyGroup.Overlay, "Race.GapAheadSec", () => _overlay.GapAheadSec);
+            Expose(PropertyGroup.Overlay, "Race.GapBehindSec", () => _overlay.GapBehindSec);
+            Expose(PropertyGroup.Overlay, "Race.Position", () => _overlay.Position);
+            Expose(PropertyGroup.Overlay, "Race.ClassPosition", () => _overlay.ClassPosition);
+            Expose(PropertyGroup.Radio, "Radio.LastCall", () => LastRadioText());
+            Expose(PropertyGroup.Radio, "Radio.LastCallAgeSec", () => LastRadioAgeSec());
+            Expose(PropertyGroup.Radio, "Radio.LastCallDropped", () => LastRadioDropped());
+            Expose(PropertyGroup.Radio, "Radio.HasDamage", () => HasIssue("damage"));
+            Expose(PropertyGroup.Radio, "Radio.HasFuelIssue", () => HasIssue("fuel"));
         }
 
         private RecentCall LastCall()
@@ -719,8 +926,8 @@ namespace TeamRadio56.SimHub
                     return;
                 }
             }
-            // 모든 팩(v015 포함)에 통문장으로 들어 있는 멘트 풀 문구 (pit_call 첫 줄)
-            string chosen = VoicePolicy.ProbeText() ?? "Box box, box box.";
+            // 모든 팩(v015 포함)에 통문장으로 들어 있는 멘트 풀 문구 (그 목소리 언어의 pit_call 첫 줄)
+            string chosen = VoicePolicy.ProbeText(radio.Route.Cache.Voice) ?? "Box box, box box.";
             bool usable = VoicePolicy.PackUsable(packState);
             RadioVoice r = radio;
             AudioSink owned = transient;
@@ -882,6 +1089,7 @@ namespace TeamRadio56.SimHub
         {
             Snapshot snap = _reader.Poll();
             UpdateOverlay(snap);
+            UpdateData(snap);
             Record(snap);
 
             if (_reader.Connected != _wasConnected)

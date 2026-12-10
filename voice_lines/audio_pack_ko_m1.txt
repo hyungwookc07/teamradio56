@@ -1,0 +1,9 @@
+# 한국어 음성 팩 기술자 (남성 M1 — Supertonic 3, AI 합성 음성) — release.ps1이 읽어 릴리스 매니페스트의
+# audio_ko_m1_* 줄을 만든다. 형식은 audio_pack.txt와 같다 (pack · tag · asset · 선택 delta).
+#
+# 아직 줄이 없으면 이 목소리 팩을 낸 적이 없다 — 매니페스트에 이 목소리 줄이 없고, 설정 화면에서
+# 이 목소리를 골라도 [음성 팩 업데이트]가 받을 팩이 없다고 알린다.
+# 팩 만들기: GitHub Actions → audio-pack → voice=ko-m1, pack=supertonic3-ko-m1-v001 (다음은 v002 …).
+# 렌더(Supertonic 3 · 품질 16 · 시드 고정 · 노이즈 온도 0.7 · 톤별 속도) → zip → Defender 검사 →
+# audio-<pack> 프리릴리스 → 이 파일 커밋까지 한다. 플러그인 릴리스는 이 팩을 렌더하지 않고 가리키기만
+# 한다 (멘트 집합이 바뀌었으면 release 실행이 경고한다 — 위 워크플로를 새 pack ID로 다시 돌린다).
