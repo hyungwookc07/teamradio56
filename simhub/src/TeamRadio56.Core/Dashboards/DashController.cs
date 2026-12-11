@@ -192,6 +192,9 @@ namespace TeamRadio56.Core.Dashboards
                 foreach (MozaEntry m in catalog.Moza)
                     if (m.Shot != null)
                         want[m.Shot.Sha256] = m.Shot;
+                foreach (MozaEntry m in catalog.Leds)
+                    if (m.Shot != null)
+                        want[m.Shot.Sha256] = m.Shot;
                 Directory.CreateDirectory(_shotsDir);
 
                 var have = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -457,6 +460,9 @@ namespace TeamRadio56.Core.Dashboards
             if (catalog == null)
                 return null;
             foreach (MozaEntry m in catalog.Moza)
+                if (m.Slug == slug)
+                    return m;
+            foreach (MozaEntry m in catalog.Leds)
                 if (m.Slug == slug)
                     return m;
             return null;

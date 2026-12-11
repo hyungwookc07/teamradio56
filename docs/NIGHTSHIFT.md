@@ -108,6 +108,11 @@ simhub/src/
 - 사이트가 빌드할 때 `https://simracing-utils.pages.dev/dashboards/catalog.json` 을 만든다 (simrut
   `site/scripts/catalog.mjs`). 대시마다 slug, 이름, 소개(ko/en), 파일 주소, 사이트 페이지(ko/en), DashTemplates
   폴더, sha256, 크기, 필요하면 `min_plugin`, 시리즈면 `series`. `dashboards` 에는 SimHub 형식만 싣는다. 형식 번호 `format: 1`.
+- **LED 프로파일은 `leds` 목록에** (0.23.0). simrut `leds/<slug>/` 의 SimHub LED 프로파일(`.ledsprofile`)을 slug, 이름, 소개,
+  기기(ko/en), 파일 주소(`/leds/<slug>/<file>`), 저장할 파일 이름, sha256, 크기, `series`, 그림으로 싣는다. 플러그인은
+  MOZA 판처럼 **받아서 저장만** 한다(`MozaEntry.IsLeds`, 같은 `SaveMoza`) — 사용자가 SimHub 기기 설정의 LEDs 에서
+  가져온다. SimHub 이 프로파일을 기기 설정 파일 안에 두고 실행 중에 다시 쓰므로 플러그인이 직접 넣지 않는다.
+  Nightshift 시리즈만 Nightshift 쪽에 카드로 나온다.
 - **MOZA 판은 따로 `moza` 목록에.** 같은 모양의 MOZA Pit House 대시(`.mzdash`)는 `dashboards` 옆의 `moza` 에
   slug, 이름, 소개, 파일 주소, 페이지, 저장할 파일 이름(`file`), sha256, 크기, `series` 로 싣는다. 칸을 따로 둔 것은
   `dashboards` 의 항목을 전부 SimHub 대시로 설치하는 옛 플러그인이 MOZA 파일을 보지 않게 하려고다(모르는 칸은

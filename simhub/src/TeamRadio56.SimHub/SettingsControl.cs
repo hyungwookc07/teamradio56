@@ -640,6 +640,14 @@ namespace TeamRadio56.SimHub
                     if (pane.Holds(m))
                         mozaOnly.Add(m);
                 }
+                // LED 프로파일 — MOZA 대시처럼 받아 저장만, 카드는 대시 뒤에
+                foreach (MozaEntry m in st.Catalog.Leds)
+                {
+                    if (m.IsNightshift)
+                        nsCount++;
+                    if (pane.Holds(m))
+                        mozaOnly.Add(m);
+                }
             }
             int count = entries.Count + mozaOnly.Count;
             SetText(pane.NsCount, st.Catalog != null ? nsCount.ToString(CultureInfo.InvariantCulture) : "", NsTheme.Faint);
@@ -993,7 +1001,7 @@ namespace TeamRadio56.SimHub
                              DashEntry card = null, DashVariant pick = null)
         {
             var buttons = CardButtons();
-            var save = (Button)MakeButton(L("btn_dash_moza"), () => SaveMoza(m), true);
+            var save = (Button)MakeButton((m.IsLeds ? L("btn_dash_leds") : L("btn_dash_moza")), () => SaveMoza(m), true);
             save.IsEnabled = !st.Busy;
             buttons.Children.Add(save);
             Uri page = m.Page(Loc.Lang);
@@ -1014,7 +1022,7 @@ namespace TeamRadio56.SimHub
             });
             nameRow.Children.Add(new TextBlock
             {
-                Text = L("dash_moza_only"),
+                Text = (m.IsLeds ? L("dash_leds_only") : L("dash_moza_only")),
                 Foreground = Dim,
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 12.5,
@@ -1051,16 +1059,17 @@ namespace TeamRadio56.SimHub
             Brush noteBrush = Dim;
             bool saved = st.SavedSlug == m.Slug && st.SavedPath != null;
             if (st.Busy && st.BusySlug == m.Slug)
-                note = L("dash_moza_saving");
+                note = (m.IsLeds ? L("dash_leds_saving") : L("dash_moza_saving"));
             else if (saved)
             {
                 bool zip = st.SavedPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
-                note = string.Format(zip ? L("dash_moza_saved_zip") : L("dash_moza_saved"), st.SavedPath);
+                note = string.Format(m.IsLeds ? L("dash_leds_saved") : zip ? L("dash_moza_saved_zip") : L("dash_moza_saved"),
+                                     st.SavedPath);
                 noteBrush = Ok;
             }
             else if (st.Error != null && st.ErrorSlug == m.Slug)
             {
-                note = string.Format(L("dash_moza_failed"), MozaError(st.Error.Value));
+                note = string.Format((m.IsLeds ? L("dash_leds_failed") : L("dash_moza_failed")), MozaError(st.Error.Value));
                 noteBrush = Off;
             }
             if (note == null)
@@ -1094,12 +1103,12 @@ namespace TeamRadio56.SimHub
             string ext = System.IO.Path.GetExtension(m.FileName);
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Title = string.Format(L("dash_moza_dialog"), m.Name),
+                Title = string.Format((m.IsLeds ? L("dash_leds_dialog") : L("dash_moza_dialog")), m.Name),
                 FileName = m.FileName,
                 DefaultExt = ext,
                 AddExtension = true,
                 OverwritePrompt = true,
-                Filter = L("dash_moza_filter") + " (*" + ext + ")|*" + ext,
+                Filter = (m.IsLeds ? L("dash_leds_filter") : L("dash_moza_filter")) + " (*" + ext + ")|*" + ext,
             };
             string downloads = System.IO.Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
