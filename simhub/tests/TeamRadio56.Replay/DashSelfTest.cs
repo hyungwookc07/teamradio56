@@ -31,6 +31,7 @@ namespace TeamRadio56.Replay
             {
                 Section("목록 읽기", Catalog);
                 Section("MOZA 목록과 짝", MozaCatalog);
+                Section("LED 프로파일 목록", LedsCatalog);
                 Section("기기별 판 (variants)", Variants);
                 if (samplePath != null)
                     Section("사이트가 내는 목록 사본 (" + Path.GetFileName(samplePath) + ")", () => Sample(samplePath));
@@ -150,6 +151,24 @@ namespace TeamRadio56.Replay
             Check(c.Skipped.Any(s => s.StartsWith("other-host:")) && c.Skipped.Any(s => s.StartsWith("http:")),
                   "다른 호스트·다른 scheme 의 파일 주소는 뺌");
             Check(c.Skipped.Any(s => s.StartsWith("dup:") && s.Contains("겹침")), "폴더가 겹치면(대소문자 무시) 뒤의 것을 뺌");
+        }
+
+        private static void LedsCatalog()
+        {
+            DashCatalog c = DashCatalog.Parse(Cat(Entry("one", "One", ShaA)), CatalogUrl);
+            Check(c.Leds != null && c.Leds.Count == 0, "leds 칸이 없는 목록 → LED 프로파일 없음 (null 아님)");
+            string leds = ",\"leds\":["
+                + Moza("ns-310apex", "Nightshift_Conspit_310_Apex.ledsprofile", ShaA, extra: ",\"series\":\"nightshift\"") + ","
+                + Moza("wrong-ext", "Wrong.mzdash", ShaA) + ","
+                + Moza("one", "Dup.ledsprofile", ShaA) + "]";
+            string json = Cat(Entry("one", "One", ShaA));
+            c = DashCatalog.Parse(json.Substring(0, json.Length - 1) + leds + "}", CatalogUrl);
+            Check(c.Leds.Count == 1 && c.Leds[0].Slug == "ns-310apex" && c.Leds[0].IsLeds && c.Leds[0].IsNightshift
+                  && c.Moza.Count == 0, "LED 프로파일은 leds 에서만, IsLeds");
+            Check(c.Skipped.Count == 2 && c.Skipped.All(x => x.StartsWith("leds ")), "확장자가 틀리거나 slug 가 겹치면 뺌 ("
+                  + string.Join(" / ", c.Skipped) + ")");
+            Check(DashCatalog.IsSafeLedsFileName("A_B.ledsprofile") && !DashCatalog.IsSafeLedsFileName("A.mzdash")
+                  && !DashCatalog.IsSafeFileName("A.ledsprofile"), "LED 파일 이름 검사");
         }
 
         private static void MozaCatalog()

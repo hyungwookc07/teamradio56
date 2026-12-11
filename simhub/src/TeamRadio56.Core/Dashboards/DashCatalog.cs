@@ -115,6 +115,9 @@ namespace TeamRadio56.Core.Dashboards
 
         internal string PairSlug { get; set; }
 
+        /// <summary>SimHub LED 프로파일(.ledsprofile)인가 — 목록의 leds 칸. 받아 저장만 하고, 사용자가 SimHub 에서 가져온다.</summary>
+        public bool IsLeds { get; internal set; }
+
         public bool IsNightshift => Series == DashCatalog.SeriesNightshift;
 
         public string Summary(string lang) => lang == "en" ? SummaryEn : SummaryKo;
@@ -148,6 +151,8 @@ namespace TeamRadio56.Core.Dashboards
         private static readonly Regex SeriesRx = new Regex(@"^[a-z0-9][a-z0-9-]{0,31}$", RegexOptions.CultureInvariant);
         private static readonly Regex FileRx = new Regex(@"^[A-Za-z0-9][A-Za-z0-9 _.()-]{0,99}\.(mzdash|zip)$",
                                                          RegexOptions.CultureInvariant);
+        private static readonly Regex LedsFileRx = new Regex(@"^[A-Za-z0-9][A-Za-z0-9 _.()-]{0,99}\.ledsprofile$",
+                                                             RegexOptions.CultureInvariant);
         private static readonly string[] Reserved =
         {
             "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
@@ -162,14 +167,18 @@ namespace TeamRadio56.Core.Dashboards
         public IReadOnlyList<DashEntry> AllEntries { get; }
         /// <summary>MOZA 대시 — 받아서 파일로 저장만 한다.</summary>
         public IReadOnlyList<MozaEntry> Moza { get; }
+        /// <summary>SimHub LED 프로파일 — MOZA 대시처럼 받아서 파일로 저장만 한다 (IsLeds).</summary>
+        public IReadOnlyList<MozaEntry> Leds { get; }
         /// <summary>뺀 항목과 이유 — 로그용.</summary>
         public IReadOnlyList<string> Skipped { get; }
 
-        private DashCatalog(List<DashEntry> entries, List<DashEntry> all, List<MozaEntry> moza, List<string> skipped)
+        private DashCatalog(List<DashEntry> entries, List<DashEntry> all, List<MozaEntry> moza, List<MozaEntry> leds,
+                            List<string> skipped)
         {
             Entries = entries;
             AllEntries = all;
             Moza = moza;
+            Leds = leds;
             Skipped = skipped;
         }
 
@@ -192,9 +201,14 @@ namespace TeamRadio56.Core.Dashboards
         /// MOZA 대시를 저장할 이름으로 쓸 수 있는가 — 폴더 없는 이름, 영숫자로 시작, 영숫자·공백·_ . ( ) - 만,
         /// .mzdash 또는 .zip 으로 끝나고, Windows 예약 이름이 아님.
         /// </summary>
-        public static bool IsSafeFileName(string name)
+        public static bool IsSafeFileName(string name) => IsSafeFileName(name, FileRx);
+
+        /// <summary>LED 프로파일을 저장할 이름 — IsSafeFileName 과 같되 .ledsprofile 로 끝난다.</summary>
+        public static bool IsSafeLedsFileName(string name) => IsSafeFileName(name, LedsFileRx);
+
+        private static bool IsSafeFileName(string name, Regex rx)
         {
-            if (name == null || !FileRx.IsMatch(name))
+            if (name == null || !rx.IsMatch(name))
                 return false;
             string stem = name.Split('.')[0].Trim();
             foreach (string r in Reserved)
@@ -260,6 +274,17 @@ namespace TeamRadio56.Core.Dashboards
                 else
                     moza.Add(entry);
             }
+            var leds = new List<MozaEntry>();
+            foreach (MozaDto m in dto.Leds ?? new MozaDto[0])
+            {
+                string why = CheckMoza(m, catalogUrl, out MozaEntry entry, true);
+                if (why == null && !slugs.Add(entry.Slug))
+                    why = "slug 가 앞 항목과 겹침";
+                if (why != null)
+                    skipped.Add("leds " + (m != null && m.Slug != null ? m.Slug : "?") + ": " + why);
+                else
+                    leds.Add(entry);
+            }
 
             // 짝은 둘이 서로를 가리킬 때만 — 한쪽만 적었으면 둘 다 짝 없이 보인다
             foreach (DashEntry e in entries)
@@ -290,7 +315,7 @@ namespace TeamRadio56.Core.Dashboards
                 }
                 e.VariantDtos = null;
             }
-            return new DashCatalog(entries, all, moza, skipped);
+            return new DashCatalog(entries, all, moza, leds, skipped);
         }
 
         /// <summary>항목 e 의 기기별 판. 쓸 수 없으면 null. 쓴 폴더는 folders 에 더한다.</summary>
@@ -494,7 +519,7 @@ namespace TeamRadio56.Core.Dashboards
             return null;
         }
 
-        private static string CheckMoza(MozaDto m, Uri catalogUrl, out MozaEntry entry)
+        private static string CheckMoza(MozaDto m, Uri catalogUrl, out MozaEntry entry, bool leds = false)
         {
             entry = null;
             if (m == null)
@@ -503,7 +528,7 @@ namespace TeamRadio56.Core.Dashboards
                 return "slug 이상";
             if (string.IsNullOrWhiteSpace(m.Name))
                 return "이름 없음";
-            if (!IsSafeFileName(m.File))
+            if (leds ? !IsSafeLedsFileName(m.File) : !IsSafeFileName(m.File))
                 return "파일 이름을 쓸 수 없음";
             if (!Sha256Util.IsHex64(m.Sha256))
                 return "sha256 이상";
@@ -526,7 +551,8 @@ namespace TeamRadio56.Core.Dashboards
                 Size = m.Size,
                 Series = m.Series != null && SeriesRx.IsMatch(m.Series) ? m.Series : null,
                 Shot = CheckShot(catalogUrl, m.Shot, m.ShotSha256, m.ShotSize),
-                PairSlug = m.Simhub,
+                PairSlug = leds ? null : m.Simhub,
+                IsLeds = leds,
             };
             return null;
         }
@@ -560,6 +586,7 @@ namespace TeamRadio56.Core.Dashboards
             [DataMember(Name = "format")] public int Format { get; set; }
             [DataMember(Name = "dashboards")] public EntryDto[] Dashboards { get; set; }
             [DataMember(Name = "moza")] public MozaDto[] Moza { get; set; }
+            [DataMember(Name = "leds")] public MozaDto[] Leds { get; set; }
         }
 
         [DataContract]
