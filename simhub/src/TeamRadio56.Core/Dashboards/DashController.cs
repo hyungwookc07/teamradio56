@@ -144,7 +144,7 @@ namespace TeamRadio56.Core.Dashboards
                     FileLog.Warn("대시보드 목록에서 뺀 항목 — " + why);
                 Dictionary<string, DashRecord> records = DashRecords.Load(_recordPath);
                 var folders = new List<string>();
-                foreach (DashEntry e in catalog.Entries)
+                foreach (DashEntry e in catalog.AllEntries)
                     folders.Add(e.Folder);
                 int removed = DashInstaller.CleanupLeftovers(_templatesDir, folders);
                 if (removed > 0)
@@ -186,7 +186,7 @@ namespace TeamRadio56.Core.Dashboards
             try
             {
                 var want = new Dictionary<string, DashShot>(StringComparer.Ordinal);
-                foreach (DashEntry e in catalog.Entries)
+                foreach (DashEntry e in catalog.AllEntries)
                     if (e.Shot != null)
                         want[e.Shot.Sha256] = e.Shot;
                 foreach (MozaEntry m in catalog.Moza)
@@ -414,7 +414,7 @@ namespace TeamRadio56.Core.Dashboards
             var map = new Dictionary<string, DashStatus>();
             if (catalog == null)
                 return map;
-            foreach (DashEntry e in catalog.Entries)
+            foreach (DashEntry e in catalog.AllEntries)
             {
                 records.TryGetValue(e.Folder, out DashRecord rec);
                 // 기록은 폴더로 찾는다. 다른 slug 가 같은 폴더를 쓰던 기록이면 그 대시의 것이 아니다
@@ -446,7 +446,7 @@ namespace TeamRadio56.Core.Dashboards
         {
             if (catalog == null)
                 return null;
-            foreach (DashEntry e in catalog.Entries)
+            foreach (DashEntry e in catalog.AllEntries)
                 if (e.Slug == slug)
                     return e;
             return null;
