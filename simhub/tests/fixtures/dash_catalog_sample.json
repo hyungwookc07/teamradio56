@@ -16,6 +16,7 @@
    "folder": "Race_HUD_iPad",
    "sha256": "27ea93eb81a0a6c01e959dca239a7b48aa7bd753d98cb875697c2d35793c6962",
    "size": 499613,
+   "series": "companion",
    "shot": "/dashboards/ipad-hud/shot.png",
    "shot_sha256": "8ae0a0c6988dea7bd26438b6e3f7e36c54c6c6ed481f94992dc323f2648fb230",
    "shot_size": 366708
@@ -35,6 +36,7 @@
    "folder": "Flags_iPhone",
    "sha256": "6d150a07b325bac2533e3f9b417ca60a03675a0f509813bd9cbd5ba20e29af88",
    "size": 150021,
+   "series": "companion",
    "shot": "/dashboards/iphone-flags/shot.png",
    "shot_sha256": "c970b0e07ea9ffa79679eb35496ed45e594b04d3cb216806b906061b8a979330",
    "shot_size": 45995
@@ -54,9 +56,46 @@
    "folder": "LED_Matrix_iPhone",
    "sha256": "1a8f22e044ef943803e9d6127965c297ddf3b731ec9e2866425ff057b5abc358",
    "size": 123507,
+   "series": "companion",
    "shot": "/dashboards/iphone-matrix/shot.png",
    "shot_sha256": "27e79b546b5af1fec7e91b058350ff23be252533ccbdcbd4990fe186d560c2d7",
    "shot_size": 131170
+  },
+  {
+   "slug": "nightshift-duo",
+   "name": "Nightshift Duo (iPhone)",
+   "summary": {
+    "ko": "Nightshift 시리즈의 아이폰 2칼럼 화면. 왼쪽은 라임 박스 안의 기어, 오른쪽은 깃발·피트·스포터·페널티 중 가장 급한 것, 평소엔 델타.",
+    "en": "The Nightshift series' two-column iPhone screen: the gear in its lime box on the left; on the right the most urgent of flag, pit, spotter and penalty, or the delta."
+   },
+   "url": "/dashboards/nightshift-duo/Nightshift_Duo_iPhone.simhubdash",
+   "page": {
+    "ko": "/ko/dashboards/nightshift-duo/",
+    "en": "/dashboards/nightshift-duo/"
+   },
+   "folder": "Nightshift_Duo_iPhone",
+   "sha256": "7b2267ed67169596b9b68f821c53e4691613ac5ba8a444b37b6b999cb748ffec",
+   "size": 106142,
+   "min_plugin": "0.24.0",
+   "series": "nightshift",
+   "shot": "/dashboards/nightshift-duo/shot.png",
+   "shot_sha256": "e0965f3d91cf4dd4d5190facff228e1955bda9b732e868c1d62917714c87d335",
+   "shot_size": 69953,
+   "slots": "duo",
+   "slot_rects": [
+    [
+     0.4163,
+     0.5867,
+     0.2869,
+     0.36
+    ],
+    [
+     0.7032,
+     0.5867,
+     0.2869,
+     0.36
+    ]
+   ]
   },
   {
    "slug": "nightshift-ipad",
@@ -71,12 +110,32 @@
     "en": "/dashboards/nightshift-ipad/"
    },
    "folder": "Nightshift_iPad",
-   "sha256": "de6eeac5a46acee4a0f24af0bba22aa4b0efbbc0c2903f069b5827d98a3edd12",
-   "size": 368111,
+   "sha256": "d74030896374030f8baf8fe4b4312123772d6bc74cbbd18ab8cad0719d41edaf",
+   "size": 380710,
    "series": "nightshift",
    "shot": "/dashboards/nightshift-ipad/shot.png",
    "shot_sha256": "dc00ee3f4b408fab83f81db71150764f17421931d0926ffdc1ea1060ba15894a",
    "shot_size": 316774
+  },
+  {
+   "slug": "nightshift-matrix",
+   "name": "Nightshift Matrix (iPhone)",
+   "summary": {
+    "ko": "Nightshift 시리즈의 아이플래그. LED Matrix 를 네모 LED, 대괄호 틀, 시리즈 색으로 바꿨습니다. 왼쪽 기어, 오른쪽 깃발·피트·스포터·순위.",
+    "en": "The Nightshift series' iFlag: the LED Matrix with square LEDs, the series' brackets and colours. Gear on the left; flag, pit, spotter and position on the right."
+   },
+   "url": "/dashboards/nightshift-matrix/Nightshift_Matrix_iPhone.simhubdash",
+   "page": {
+    "ko": "/ko/dashboards/nightshift-matrix/",
+    "en": "/dashboards/nightshift-matrix/"
+   },
+   "folder": "Nightshift_Matrix_iPhone",
+   "sha256": "0ead5d7a475a6a0062e2db7d17cc2d2e9c6da094ad622e2a19d53a159a34e5a8",
+   "size": 51055,
+   "series": "nightshift",
+   "shot": "/dashboards/nightshift-matrix/shot.png",
+   "shot_sha256": "9ad7b57bb5e49f1a98f1a8ecccd07a8b129deb24034e19c57753587a4e1d5724",
+   "shot_size": 45927
   },
   {
    "slug": "nightshift-wheel",
@@ -91,13 +150,47 @@
     "en": "/dashboards/nightshift-wheel/"
    },
    "folder": "Nightshift_Wheel",
-   "sha256": "e2a37d82211323c403cf52ee551879fc37fd1910b3479ac52d1ce66e902ed941",
-   "size": 176927,
+   "sha256": "6e606d9c334cfdcc0e86bd5268f978cb9b254e3f180027066e85cacca04ed5bc",
+   "size": 189863,
+   "min_plugin": "0.24.0",
    "series": "nightshift",
    "shot": "/dashboards/nightshift-wheel/shot.png",
    "shot_sha256": "1eb2ec0dc40520fa196533cf8aef7606b9ae1cace9da359f8c0fade2f460ed59",
    "shot_size": 131411,
    "moza": "nightshift-fsr2",
+   "slots": "wheel",
+   "slot_rects": [
+    [
+     0.0071,
+     0.8657,
+     0.1917,
+     0.1178
+    ],
+    [
+     0.2058,
+     0.8657,
+     0.1917,
+     0.1178
+    ],
+    [
+     0.4046,
+     0.8657,
+     0.1917,
+     0.1178
+    ],
+    [
+     0.6033,
+     0.8657,
+     0.1904,
+     0.1178
+    ],
+    [
+     0.8008,
+     0.8657,
+     0.1917,
+     0.1178
+    ]
+   ],
    "variants": [
     {
      "id": "800x480",
@@ -110,12 +203,45 @@
      "format": "simhub",
      "url": "/dashboards/nightshift-wheel/Nightshift_Wheel.simhubdash",
      "folder": "Nightshift_Wheel",
-     "sha256": "e2a37d82211323c403cf52ee551879fc37fd1910b3479ac52d1ce66e902ed941",
-     "size": 176927,
+     "sha256": "6e606d9c334cfdcc0e86bd5268f978cb9b254e3f180027066e85cacca04ed5bc",
+     "size": 189863,
      "default": true,
      "shot": "/dashboards/nightshift-wheel/shot.png",
      "shot_sha256": "1eb2ec0dc40520fa196533cf8aef7606b9ae1cace9da359f8c0fade2f460ed59",
-     "shot_size": 131411
+     "shot_size": 131411,
+     "slots": "wheel",
+     "slot_rects": [
+      [
+       0.0071,
+       0.8657,
+       0.1917,
+       0.1178
+      ],
+      [
+       0.2058,
+       0.8657,
+       0.1917,
+       0.1178
+      ],
+      [
+       0.4046,
+       0.8657,
+       0.1917,
+       0.1178
+      ],
+      [
+       0.6033,
+       0.8657,
+       0.1904,
+       0.1178
+      ],
+      [
+       0.8008,
+       0.8657,
+       0.1917,
+       0.1178
+      ]
+     ]
     },
     {
      "id": "1024x600",
@@ -128,11 +254,44 @@
      "format": "simhub",
      "url": "/dashboards/nightshift-wheel/variants/Nightshift_Wheel_1024x600.simhubdash",
      "folder": "Nightshift_Wheel_1024x600",
-     "sha256": "5938f825100f6a6b2f653c60740292ac591f1efb4dd07ce0c903b7d597a2098f",
-     "size": 214410,
+     "sha256": "f8ad438c4f2a04a4ee3577f6dc4ce89fbad1556a14dafb78e88220b874bb58e8",
+     "size": 227322,
      "shot": "/dashboards/nightshift-wheel/variants/shot-1024x600.png",
      "shot_sha256": "b4f07f3f826bd5df11ed4ade04e3f6ad154b45797c2a1f308b44577de131db5a",
-     "shot_size": 180259
+     "shot_size": 180259,
+     "slots": "wheel",
+     "slot_rects": [
+      [
+       0.0071,
+       0.8661,
+       0.1912,
+       0.1174
+      ],
+      [
+       0.2053,
+       0.8661,
+       0.1921,
+       0.1174
+      ],
+      [
+       0.4045,
+       0.8661,
+       0.1912,
+       0.1174
+      ],
+      [
+       0.6028,
+       0.8661,
+       0.1912,
+       0.1174
+      ],
+      [
+       0.801,
+       0.8661,
+       0.1921,
+       0.1174
+      ]
+     ]
     },
     {
      "id": "1280x800",
@@ -145,11 +304,88 @@
      "format": "simhub",
      "url": "/dashboards/nightshift-wheel/variants/Nightshift_Wheel_1280x800.simhubdash",
      "folder": "Nightshift_Wheel_1280x800",
-     "sha256": "e9a68573be4e81057aa249bd436b50f1c0dbc72c65581139122148148523f11b",
-     "size": 253749,
+     "sha256": "d1493eacf32efd0ba92556ecff983a87051089f8826ba92bc8077d683156817b",
+     "size": 266680,
      "shot": "/dashboards/nightshift-wheel/variants/shot-1280x800.png",
      "shot_sha256": "95c3dec0b130542fa6be545869d05d859a0652efe3e30fbd1fff4da8ce3a1d04",
-     "shot_size": 239989
+     "shot_size": 239989,
+     "slots": "wheel",
+     "slot_rects": [
+      [
+       0.0071,
+       0.8651,
+       0.1914,
+       0.1186
+      ],
+      [
+       0.2055,
+       0.8651,
+       0.1914,
+       0.1186
+      ],
+      [
+       0.404,
+       0.8651,
+       0.1921,
+       0.1186
+      ],
+      [
+       0.6032,
+       0.8651,
+       0.1914,
+       0.1186
+      ],
+      [
+       0.8016,
+       0.8651,
+       0.1914,
+       0.1186
+      ]
+     ]
+    },
+    {
+     "id": "800x268",
+     "device": {
+      "ko": "Conspit 310 Apex·300GT 휠 (2.99\")",
+      "en": "Conspit 310 Apex / 300GT wheel (2.99\")"
+     },
+     "width": 800,
+     "height": 268,
+     "format": "simhub",
+     "url": "/dashboards/nightshift-wheel/variants/Nightshift_Wheel_800x268.simhubdash",
+     "folder": "Nightshift_Wheel_800x268",
+     "sha256": "c93aa800dbbd86e4973242eb2f6fd1e3bc25636a0e161bb8fc9695f74b3c615e",
+     "size": 111764,
+     "shot": "/dashboards/nightshift-wheel/variants/shot-800x268.png",
+     "shot_sha256": "5a93f6afefa3ef4904ed8133f58e2b34a6a2632214d8d08615a86d3ed5fcae15",
+     "shot_size": 62422,
+     "slots": "wheel-mini",
+     "slot_rects": [
+      [
+       0.0075,
+       0.0612,
+       0.1613,
+       0.4142
+      ],
+      [
+       0.1788,
+       0.0612,
+       0.1613,
+       0.4142
+      ],
+      [
+       0.0075,
+       0.5537,
+       0.1613,
+       0.4142
+      ],
+      [
+       0.1788,
+       0.5537,
+       0.1613,
+       0.4142
+      ]
+     ]
     },
     {
      "id": "fsr2",
@@ -188,6 +424,7 @@
    "file": "LMP2_FSR2.mzdash",
    "sha256": "9ae8b27ab81c003847c9954e420dffcce49446a398a07f6eed9244e900d369b1",
    "size": 133089,
+   "series": "replica",
    "shot": "/dashboards/lmp2-cosworth/shot.png",
    "shot_sha256": "9db8ed20f15246fca7e1d4479c89661a1fb1c0c582664089c6d3ca4ba87a95d0",
    "shot_size": 161018
@@ -228,9 +465,382 @@
    "file": "Peugeot_9X8_FSR2.mzdash",
    "sha256": "bc031f63843737dc4d566b8b7269f9550bae63083af5c2cd3376ee6be20b2cf6",
    "size": 278167,
+   "series": "replica",
    "shot": "/dashboards/peugeot-9x8/shot.png",
    "shot_sha256": "6f55d5b63f02997fc4332b2b3c70dcf7025180191cc7839c6d925c7bb55de088",
    "shot_size": 165897
   }
- ]
+ ],
+ "leds": [
+  {
+   "slug": "nightshift-310apex",
+   "name": "Nightshift LEDs · Conspit 310 Apex",
+   "summary": {
+    "ko": "Nightshift 색의 SimHub LED 프로파일. 리브 9개는 한 칸씩 차며 세 칸마다 하늘·노랑·빨강, 시프트 시점(97%)에 전부 라임으로 깜빡입니다. 왼쪽 링은 파랑 바탕에 TC 단계, 오른쪽 링은 앰버 바탕에 ABS 단계를 라임으로 밝히고, 개입하면 링이 깜빡입니다. 버튼은 하는 일별 색(피트 리미터 주황, 피트 요청 라임, 플래시 노랑, 무전 파랑, MFD ◀▶ 민트, 게임별 자유 칸 보라)이고 피트 리미터가 켜지면 그 버튼이 밝아지고, 연료가 2랩 미만이면 피트 요청 버튼이 깜빡입니다. 시동을 걸면 짧은 연출이 돕니다. SimHub 의 기기 설정 → LEDs 에서 가져옵니다. LED 순서는 실기에서 확인했고, 게임 중 동작은 아직 확인 전입니다.",
+    "en": "A SimHub LED profile in Nightshift colours. The nine rev LEDs fill one by one, sky, yellow and red by threes, and all flash lime at the shift point (97%); the left ring (blue) shows the TC level and the right (amber) the ABS level in lime, blinking while they cut in. Buttons coloured by job (from the dash's palette: pit limiter orange, pit request lime, flash yellow, radio blue, MFD mint, two free keys purple); the pit limiter's lights up while it is on, and the pit request's blinks under 2 laps of fuel. A short sweep plays at engine start. Import it in SimHub's device LEDs settings. LED order checked on the device; in-game behaviour not yet."
+   },
+   "device": {
+    "ko": "Conspit 310 Apex 휠",
+    "en": "Conspit 310 Apex wheel"
+   },
+   "url": "/leds/nightshift-310apex/Nightshift_Conspit_310_Apex.ledsprofile",
+   "file": "Nightshift_Conspit_310_Apex.ledsprofile",
+   "sha256": "8a9aa37459be88ccd5d62dbfe730a8c935662f7e0cb5d8c65f677c5508258a67",
+   "size": 7443,
+   "series": "nightshift",
+   "shot": "/leds/nightshift-310apex/preview.png",
+   "shot_sha256": "43b2b3cedec985b5a2b23a596154faec4bd4ceb2e674ce5cdfb11451c2f71218",
+   "shot_size": 481530
+  }
+ ],
+ "slots": {
+  "items": [
+   {
+    "key": "tc",
+    "name": {
+     "ko": "TC 단계",
+     "en": "TC level"
+    }
+   },
+   {
+    "key": "tccut",
+    "name": {
+     "ko": "TC CUT",
+     "en": "TC cut"
+    }
+   },
+   {
+    "key": "tcslip",
+    "name": {
+     "ko": "TC SLIP",
+     "en": "TC slip"
+    }
+   },
+   {
+    "key": "abs",
+    "name": {
+     "ko": "ABS 단계",
+     "en": "ABS level"
+    }
+   },
+   {
+    "key": "bb",
+    "name": {
+     "ko": "브레이크 밸런스",
+     "en": "Brake bias"
+    }
+   },
+   {
+    "key": "map",
+    "name": {
+     "ko": "엔진맵",
+     "en": "Engine map"
+    }
+   },
+   {
+    "key": "fuel",
+    "name": {
+     "ko": "연료 (L)",
+     "en": "Fuel (L)"
+    }
+   },
+   {
+    "key": "fuellap",
+    "name": {
+     "ko": "랩당 연료",
+     "en": "Fuel per lap"
+    }
+   },
+   {
+    "key": "fuellaps",
+    "name": {
+     "ko": "연료로 갈 랩",
+     "en": "Laps of fuel"
+    }
+   },
+   {
+    "key": "ve",
+    "name": {
+     "ko": "가상 에너지 %",
+     "en": "Virtual energy %"
+    }
+   },
+   {
+    "key": "tyref",
+    "name": {
+     "ko": "앞 타이어 온도 (평균)",
+     "en": "Front tyre temp (avg)"
+    }
+   },
+   {
+    "key": "tyrer",
+    "name": {
+     "ko": "뒤 타이어 온도 (평균)",
+     "en": "Rear tyre temp (avg)"
+    }
+   },
+   {
+    "key": "brakef",
+    "name": {
+     "ko": "앞 브레이크 온도 (평균)",
+     "en": "Front brake temp (avg)"
+    }
+   },
+   {
+    "key": "braker",
+    "name": {
+     "ko": "뒤 브레이크 온도 (평균)",
+     "en": "Rear brake temp (avg)"
+    }
+   },
+   {
+    "key": "air",
+    "name": {
+     "ko": "기온",
+     "en": "Air temp"
+    }
+   },
+   {
+    "key": "track",
+    "name": {
+     "ko": "노면 온도",
+     "en": "Track temp"
+    }
+   },
+   {
+    "key": "ahead",
+    "name": {
+     "ko": "앞차와 간격 (초)",
+     "en": "Gap ahead (s)"
+    }
+   },
+   {
+    "key": "behind",
+    "name": {
+     "ko": "뒤차와 간격 (초)",
+     "en": "Gap behind (s)"
+    }
+   },
+   {
+    "key": "left",
+    "name": {
+     "ko": "세션 남은 시간",
+     "en": "Session time left"
+    }
+   },
+   {
+    "key": "clock",
+    "name": {
+     "ko": "시계",
+     "en": "Clock"
+    }
+   },
+   {
+    "key": "pos",
+    "name": {
+     "ko": "순위",
+     "en": "Position"
+    }
+   },
+   {
+    "key": "lap",
+    "name": {
+     "ko": "랩",
+     "en": "Lap"
+    }
+   },
+   {
+    "key": "last",
+    "name": {
+     "ko": "직전 랩",
+     "en": "Last lap"
+    }
+   },
+   {
+    "key": "best",
+    "name": {
+     "ko": "베스트 랩",
+     "en": "Best lap"
+    }
+   }
+  ],
+  "groups": [
+   {
+    "id": "wheel",
+    "slots": [
+     {
+      "name": {
+       "ko": "아래 1",
+       "en": "Bottom 1"
+      },
+      "default": "tc"
+     },
+     {
+      "name": {
+       "ko": "아래 2",
+       "en": "Bottom 2"
+      },
+      "default": "tccut"
+     },
+     {
+      "name": {
+       "ko": "아래 3",
+       "en": "Bottom 3"
+      },
+      "default": "abs"
+     },
+     {
+      "name": {
+       "ko": "아래 4",
+       "en": "Bottom 4"
+      },
+      "default": "bb"
+     },
+     {
+      "name": {
+       "ko": "아래 5",
+       "en": "Bottom 5"
+      },
+      "default": "map"
+     }
+    ],
+    "items": [
+     "tc",
+     "tccut",
+     "tcslip",
+     "abs",
+     "bb",
+     "map",
+     "fuel",
+     "fuellap",
+     "fuellaps",
+     "ve",
+     "tyref",
+     "tyrer",
+     "brakef",
+     "braker",
+     "air",
+     "track",
+     "ahead",
+     "behind",
+     "left",
+     "clock",
+     "pos"
+    ]
+   },
+   {
+    "id": "wheel-mini",
+    "slots": [
+     {
+      "name": {
+       "ko": "왼쪽 위",
+       "en": "Top left"
+      },
+      "default": "tc"
+     },
+     {
+      "name": {
+       "ko": "오른쪽 위",
+       "en": "Top right"
+      },
+      "default": "tccut"
+     },
+     {
+      "name": {
+       "ko": "왼쪽 아래",
+       "en": "Bottom left"
+      },
+      "default": "abs"
+     },
+     {
+      "name": {
+       "ko": "오른쪽 아래",
+       "en": "Bottom right"
+      },
+      "default": "bb"
+     }
+    ],
+    "items": [
+     "tc",
+     "tccut",
+     "tcslip",
+     "abs",
+     "bb",
+     "map",
+     "fuel",
+     "fuellap",
+     "fuellaps",
+     "ve",
+     "tyref",
+     "tyrer",
+     "brakef",
+     "braker",
+     "air",
+     "track",
+     "ahead",
+     "behind",
+     "pos"
+    ]
+   },
+   {
+    "id": "duo",
+    "slots": [
+     {
+      "name": {
+       "ko": "아래 왼쪽 (큰 글자)",
+       "en": "Bottom left (large)"
+      },
+      "default": "pos",
+      "items": [
+       "pos",
+       "fuel",
+       "fuellaps",
+       "ve",
+       "tyref",
+       "tyrer",
+       "air",
+       "track",
+       "ahead",
+       "behind",
+       "left",
+       "clock",
+       "tc",
+       "abs",
+       "bb",
+       "map"
+      ]
+     },
+     {
+      "name": {
+       "ko": "아래 오른쪽",
+       "en": "Bottom right"
+      },
+      "default": "last"
+     }
+    ],
+    "items": [
+     "pos",
+     "lap",
+     "last",
+     "best",
+     "fuel",
+     "fuellap",
+     "fuellaps",
+     "ve",
+     "tyref",
+     "tyrer",
+     "air",
+     "track",
+     "ahead",
+     "behind",
+     "left",
+     "clock",
+     "tc",
+     "abs",
+     "bb",
+     "map"
+    ]
+   }
+  ]
+ }
 }

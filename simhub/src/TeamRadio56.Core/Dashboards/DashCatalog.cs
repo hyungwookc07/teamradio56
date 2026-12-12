@@ -62,6 +62,19 @@ namespace TeamRadio56.Core.Dashboards
 
         internal DashCatalog.VariantDto[] VariantDtos { get; set; }
 
+        /// <summary>이 대시의 자유 칸 — 없으면 null. 기기별 판은 판마다 다를 수 있다 (판의 SimHub 항목을 본다).</summary>
+        public SlotGroup Slots { get; internal set; }
+
+        internal string SlotsId { get; set; }
+
+        /// <summary>
+        /// 자유 칸의 자리 (칸 1부터, 그림 위에 칸을 그려 누르게) — 목록의 slot_rects. 없거나 칸 수와 안 맞으면 null
+        /// (화면은 칸 이름 버튼으로 대신한다).
+        /// </summary>
+        public IReadOnlyList<SlotRect> SlotRects { get; internal set; }
+
+        internal double[][] SlotRectsDto { get; set; }
+
         /// <summary>Nightshift 시리즈인가 — 대시보드 탭이 다른 대시와 따로 묶는다.</summary>
         public bool IsNightshift => Series == DashCatalog.SeriesNightshift;
 
@@ -124,6 +137,43 @@ namespace TeamRadio56.Core.Dashboards
         public Uri Page(string lang) => lang == "en" ? PageEn : PageKo;
     }
 
+    /// <summary>자유 칸에 고를 수 있는 항목 하나 (사이트 data/slots.json 의 items).</summary>
+    public sealed class SlotItem
+    {
+        public string Key { get; internal set; }
+        public string NameKo { get; internal set; }
+        public string NameEn { get; internal set; }
+        public string Name(string lang) => lang == "en" ? NameEn : NameKo;
+    }
+
+    /// <summary>자유 칸 하나 — 이름, 기본 항목, 고를 수 있는 항목(순서대로).</summary>
+    public sealed class SlotDef
+    {
+        /// <summary>1부터.</summary>
+        public int Number { get; internal set; }
+        public string NameKo { get; internal set; }
+        public string NameEn { get; internal set; }
+        public SlotItem Default { get; internal set; }
+        public IReadOnlyList<SlotItem> Items { get; internal set; }
+        public string Name(string lang) => lang == "en" ? NameEn : NameKo;
+    }
+
+    /// <summary>자유 칸 하나의 자리 — 대시 크기에 대한 비율 (0~1), 왼쪽 위 기준.</summary>
+    public struct SlotRect
+    {
+        public double X, Y, W, H;
+    }
+
+    /// <summary>
+    /// 대시 하나의 자유 칸 묶음 (data/slots.json 의 groups) — 고른 항목은 Nightshift.Slots 속성에
+    /// "id.번호=항목" 으로 실려 대시가 읽는다 (<see cref="SlotPicks"/>).
+    /// </summary>
+    public sealed class SlotGroup
+    {
+        public string Id { get; internal set; }
+        public IReadOnlyList<SlotDef> Slots { get; internal set; }
+    }
+
     /// <summary>
     /// 사이트가 빌드 때 내는 대시보드 목록 (simrut site/scripts/catalog.mjs, /dashboards/catalog.json).
     /// 규칙: 형식은 넓히기만 한다 — 모르는 필드는 무시하고, 형식 번호가 1이 아니면(깨진 변경은 새 파일로
@@ -148,6 +198,7 @@ namespace TeamRadio56.Core.Dashboards
         private static readonly Regex FolderRx = new Regex(@"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$", RegexOptions.CultureInvariant);
         private static readonly Regex VersionRx = new Regex(@"^\d+\.\d+\.\d+$", RegexOptions.CultureInvariant);
         private static readonly Regex VariantIdRx = new Regex(@"^[a-z0-9][a-z0-9-]{0,31}$", RegexOptions.CultureInvariant);
+        private static readonly Regex SlotKeyRx = new Regex(@"^[a-z0-9]{1,16}$", RegexOptions.CultureInvariant);
         private static readonly Regex SeriesRx = new Regex(@"^[a-z0-9][a-z0-9-]{0,31}$", RegexOptions.CultureInvariant);
         private static readonly Regex FileRx = new Regex(@"^[A-Za-z0-9][A-Za-z0-9 _.()-]{0,99}\.(mzdash|zip)$",
                                                          RegexOptions.CultureInvariant);
@@ -171,6 +222,8 @@ namespace TeamRadio56.Core.Dashboards
         public IReadOnlyList<MozaEntry> Leds { get; }
         /// <summary>뺀 항목과 이유 — 로그용.</summary>
         public IReadOnlyList<string> Skipped { get; }
+        /// <summary>자유 칸 묶음 (id → 묶음). 목록에 없으면 비어 있다.</summary>
+        public IReadOnlyDictionary<string, SlotGroup> SlotGroups { get; private set; } = new Dictionary<string, SlotGroup>();
 
         private DashCatalog(List<DashEntry> entries, List<DashEntry> all, List<MozaEntry> moza, List<MozaEntry> leds,
                             List<string> skipped)
@@ -315,7 +368,23 @@ namespace TeamRadio56.Core.Dashboards
                 }
                 e.VariantDtos = null;
             }
-            return new DashCatalog(entries, all, moza, leds, skipped);
+            // 자유 칸 — 묶음이 이상하면 그 묶음만 빼고, 모르는 묶음을 적은 대시는 자유 칸 없이 (대시는 기본값을 띄운다)
+            Dictionary<string, SlotGroup> groups = CheckSlots(dto.Slots, skipped);
+            foreach (DashEntry e in all)
+            {
+                if (e.SlotsId == null)
+                    continue;
+                if (groups.TryGetValue(e.SlotsId, out SlotGroup g))
+                {
+                    e.Slots = g;
+                    e.SlotRects = CheckRects(e.SlotRectsDto, g.Slots.Count);
+                }
+                else
+                    skipped.Add(e.Slug + ": 자유 칸 묶음 " + e.SlotsId + " 이 목록에 없음");
+                e.SlotsId = null;
+                e.SlotRectsDto = null;
+            }
+            return new DashCatalog(entries, all, moza, leds, skipped) { SlotGroups = groups };
         }
 
         /// <summary>항목 e 의 기기별 판. 쓸 수 없으면 null. 쓴 폴더는 folders 에 더한다.</summary>
@@ -388,6 +457,8 @@ namespace TeamRadio56.Core.Dashboards
                             Shot = v.Shot,
                             ShotSha256 = v.ShotSha256,
                             ShotSize = v.ShotSize,
+                            Slots = v.Slots,
+                            SlotRects = v.SlotRects,
                         };
                         why = Check(dto, catalogUrl, out DashEntry ve);
                         if (why == null && (folders.Contains(v.Folder) || mine.Contains(v.Folder, StringComparer.OrdinalIgnoreCase)))
@@ -424,6 +495,93 @@ namespace TeamRadio56.Core.Dashboards
             foreach (DashVariant v in list)
                 if (v.IsDefault)
                     e.VariantId = v.Id;
+            return list;
+        }
+
+        /// <summary>목록의 slots — 쓸 수 있는 묶음만. 항목 하나가 이상하면 그 항목만 뺀다.</summary>
+        private static Dictionary<string, SlotGroup> CheckSlots(SlotsDto dto, List<string> skipped)
+        {
+            var groups = new Dictionary<string, SlotGroup>(StringComparer.Ordinal);
+            if (dto == null)
+                return groups;
+            var items = new Dictionary<string, SlotItem>(StringComparer.Ordinal);
+            foreach (SlotItemDto i in dto.Items ?? new SlotItemDto[0])
+            {
+                if (i == null || i.Key == null || !SlotKeyRx.IsMatch(i.Key) || items.ContainsKey(i.Key))
+                {
+                    skipped.Add("slots 항목 " + (i?.Key ?? "?") + ": key 이상");
+                    continue;
+                }
+                string ko = string.IsNullOrWhiteSpace(i.Name?.Ko) ? i.Key : i.Name.Ko.Trim();
+                string en = string.IsNullOrWhiteSpace(i.Name?.En) ? ko : i.Name.En.Trim();
+                items[i.Key] = new SlotItem { Key = i.Key, NameKo = ko, NameEn = en };
+            }
+            foreach (SlotGroupDto g in dto.Groups ?? new SlotGroupDto[0])
+            {
+                string why = null;
+                var slots = new List<SlotDef>();
+                if (g == null || g.Id == null || !SeriesRx.IsMatch(g.Id))
+                    why = "id 이상";
+                else if (groups.ContainsKey(g.Id))
+                    why = "id 가 겹침";
+                else if (g.Slots == null || g.Slots.Length == 0 || g.Slots.Length > 16)
+                    why = "칸 수 이상";
+                else
+                {
+                    List<SlotItem> all = Known(g.Items, items);
+                    for (int n = 0; n < g.Slots.Length && why == null; n++)
+                    {
+                        SlotDefDto d = g.Slots[n];
+                        List<SlotItem> list = d?.Items != null ? Known(d.Items, items) : all;
+                        SlotItem def = null;
+                        foreach (SlotItem it in list)
+                            if (it.Key == d?.Default)
+                                def = it;
+                        if (def == null)
+                            why = "칸 " + (n + 1) + " 의 기본 항목 이상";
+                        else
+                        {
+                            string ko = string.IsNullOrWhiteSpace(d.Name?.Ko) ? (n + 1).ToString() : d.Name.Ko.Trim();
+                            string en = string.IsNullOrWhiteSpace(d.Name?.En) ? ko : d.Name.En.Trim();
+                            slots.Add(new SlotDef { Number = n + 1, NameKo = ko, NameEn = en, Default = def, Items = list });
+                        }
+                    }
+                }
+                if (why != null)
+                    skipped.Add("slots 묶음 " + (g?.Id ?? "?") + ": " + why);
+                else
+                    groups[g.Id] = new SlotGroup { Id = g.Id, Slots = slots };
+            }
+            return groups;
+        }
+
+        /// <summary>칸 자리 — 칸 수만큼, 0~1 안, 넓이가 있는 것만. 아니면 null.</summary>
+        private static IReadOnlyList<SlotRect> CheckRects(double[][] rects, int count)
+        {
+            if (rects == null || rects.Length != count)
+                return null;
+            var list = new List<SlotRect>();
+            foreach (double[] r in rects)
+            {
+                if (r == null || r.Length != 4)
+                    return null;
+                foreach (double v in r)
+                    if (double.IsNaN(v) || v < 0 || v > 1)
+                        return null;
+                if (r[2] <= 0 || r[3] <= 0 || r[0] + r[2] > 1.0001 || r[1] + r[3] > 1.0001)
+                    return null;
+                list.Add(new SlotRect { X = r[0], Y = r[1], W = r[2], H = r[3] });
+            }
+            return list;
+        }
+
+        /// <summary>keys 중 목록에 있는 항목만, 순서대로, 겹치지 않게.</summary>
+        private static List<SlotItem> Known(string[] keys, Dictionary<string, SlotItem> items)
+        {
+            var list = new List<SlotItem>();
+            foreach (string k in keys ?? new string[0])
+                if (k != null && items.TryGetValue(k, out SlotItem it) && !list.Contains(it))
+                    list.Add(it);
             return list;
         }
 
@@ -515,6 +673,8 @@ namespace TeamRadio56.Core.Dashboards
                 Shot = CheckShot(catalogUrl, e.Shot, e.ShotSha256, e.ShotSize),
                 PairSlug = e.Moza,
                 VariantDtos = e.Variants,
+                SlotsId = e.Slots,
+                SlotRectsDto = e.SlotRects,
             };
             return null;
         }
@@ -587,6 +747,37 @@ namespace TeamRadio56.Core.Dashboards
             [DataMember(Name = "dashboards")] public EntryDto[] Dashboards { get; set; }
             [DataMember(Name = "moza")] public MozaDto[] Moza { get; set; }
             [DataMember(Name = "leds")] public MozaDto[] Leds { get; set; }
+            [DataMember(Name = "slots")] public SlotsDto Slots { get; set; }
+        }
+
+        [DataContract]
+        private sealed class SlotsDto
+        {
+            [DataMember(Name = "items")] public SlotItemDto[] Items { get; set; }
+            [DataMember(Name = "groups")] public SlotGroupDto[] Groups { get; set; }
+        }
+
+        [DataContract]
+        private sealed class SlotItemDto
+        {
+            [DataMember(Name = "key")] public string Key { get; set; }
+            [DataMember(Name = "name")] public PairDto Name { get; set; }
+        }
+
+        [DataContract]
+        private sealed class SlotGroupDto
+        {
+            [DataMember(Name = "id")] public string Id { get; set; }
+            [DataMember(Name = "slots")] public SlotDefDto[] Slots { get; set; }
+            [DataMember(Name = "items")] public string[] Items { get; set; }
+        }
+
+        [DataContract]
+        private sealed class SlotDefDto
+        {
+            [DataMember(Name = "name")] public PairDto Name { get; set; }
+            [DataMember(Name = "default")] public string Default { get; set; }
+            [DataMember(Name = "items")] public string[] Items { get; set; }
         }
 
         [DataContract]
@@ -607,6 +798,8 @@ namespace TeamRadio56.Core.Dashboards
             [DataMember(Name = "shot_sha256")] public string ShotSha256 { get; set; }
             [DataMember(Name = "shot_size")] public long ShotSize { get; set; }
             [DataMember(Name = "variants")] public VariantDto[] Variants { get; set; }
+            [DataMember(Name = "slots")] public string Slots { get; set; }
+            [DataMember(Name = "slot_rects")] public double[][] SlotRects { get; set; }
         }
 
         [DataContract]
@@ -627,6 +820,8 @@ namespace TeamRadio56.Core.Dashboards
             [DataMember(Name = "shot")] public string Shot { get; set; }
             [DataMember(Name = "shot_sha256")] public string ShotSha256 { get; set; }
             [DataMember(Name = "shot_size")] public long ShotSize { get; set; }
+            [DataMember(Name = "slots")] public string Slots { get; set; }
+            [DataMember(Name = "slot_rects")] public double[][] SlotRects { get; set; }
         }
 
         [DataContract]

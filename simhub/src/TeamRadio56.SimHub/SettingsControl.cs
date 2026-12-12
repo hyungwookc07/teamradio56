@@ -95,6 +95,10 @@ namespace TeamRadio56.SimHub
         private DashPane _dashPane;
         /// <summary>기기별 판이 있는 카드에서 고른 판 — 카드 slug → 판 id. 고른 적 없으면 설치된 판, 그것도 없으면 기본 판.</summary>
         private readonly Dictionary<string, string> _dashPick = new Dictionary<string, string>(StringComparer.Ordinal);
+        /// <summary>[칸 바꾸기]를 펼친 카드 (카드 slug) — 목록을 다시 그려도 펼친 채로.</summary>
+        private readonly HashSet<string> _slotsOpen = new HashSet<string>(StringComparer.Ordinal);
+        /// <summary>자유 칸에서 고른 칸 번호 ("묶음@카드" → 칸) — 다시 그려도 그 칸에.</summary>
+        private readonly Dictionary<string, int> _slotSel = new Dictionary<string, int>(StringComparer.Ordinal);
         private bool _dashAsked;
         /// <summary>읽어 둔 카드 그림 — sha256 → 그림 (읽지 못했으면 null).</summary>
         private readonly Dictionary<string, ImageSource> _shotImages = new Dictionary<string, ImageSource>();
@@ -715,6 +719,9 @@ namespace TeamRadio56.SimHub
             Uri page = e.Page(Loc.Lang);
             if (page != null)
                 buttons.Children.Add(MakeButton(L("btn_dash_page"), () => OpenFile(page.AbsoluteUri)));
+            FrameworkElement slotsPanel = null;
+            if (e.Slots != null)
+                slotsPanel = SlotsPanel(d, e, card.Slug, buttons);
 
             var info = new StackPanel();
             var nameRow = new WrapPanel();
@@ -765,6 +772,8 @@ namespace TeamRadio56.SimHub
                     Margin = new Thickness(0, 4, 0, 0),
                 });
             info.Children.Add(buttons);
+            if (slotsPanel != null)
+                info.Children.Add(slotsPanel);
 
             string note = null;
             Brush noteBrush = Dim;
@@ -883,6 +892,201 @@ namespace TeamRadio56.SimHub
             pickRow.Children.Add(combo);
             return pickRow;
         }
+
+        /// <summary>
+        /// 자유 칸 — 버튼 줄에 [칸 바꾸기]를 더하고, 펼치면 왼쪽에 대시 그림(고른 판)과 그 위의 칸 테두리, 오른쪽에 고른
+        /// 칸의 항목 버튼(맨 앞은 기본값). 칸을 누르면 그 칸을 고르고, 항목을 누르면 설정의 Slots 를 바꿔 저장한다 —
+        /// SimHub 속성 Nightshift.Slots 로 나가 대시가 바로 바꿔 띄운다 (다시 설치하지 않는다). 기본값을 고르면 그 칸을
+        /// 지운다. 그림이나 칸 자리가 없으면 그림 대신 칸 이름 버튼.
+        /// </summary>
+        private FrameworkElement SlotsPanel(DashController d, DashEntry e, string cardSlug, StackPanel buttons)
+        {
+            PluginSettings settings = _plugin.Settings;
+            SlotGroup group = e.Slots;
+            if (settings == null || group == null)
+                return null;
+            var panel = new StackPanel
+            {
+                Margin = new Thickness(0, 10, 0, 0),
+                Visibility = _slotsOpen.Contains(cardSlug) ? Visibility.Visible : Visibility.Collapsed,
+            };
+            Button toggle = null;
+            Action label = () =>
+            {
+                int changed = 0;
+                foreach (SlotDef sd in group.Slots)
+                    if (SlotPicks.Get(settings.Slots, group.Id, sd.Number) != null)
+                        changed++;
+                string text = L("btn_dash_slots");
+                if (changed > 0)
+                    text += " (" + changed.ToString(CultureInfo.InvariantCulture) + ")";
+                toggle.Content = text + (panel.Visibility == Visibility.Visible ? "  ▴" : "  ▾");
+            };
+            toggle = (Button)MakeButton(L("btn_dash_slots"), () =>
+            {
+                bool open = panel.Visibility != Visibility.Visible;
+                panel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                if (open)
+                    _slotsOpen.Add(cardSlug);
+                else
+                    _slotsOpen.Remove(cardSlug);
+                label();
+            });
+            buttons.Children.Add(toggle);
+
+            panel.Children.Add(new TextBlock
+            {
+                Text = L("dash_slots_note"),
+                Foreground = Dim,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 8),
+            });
+            var body = new DockPanel();
+            panel.Children.Add(body);
+            string selKey = group.Id + "@" + cardSlug;
+            Action draw = null;
+            draw = () =>
+            {
+                body.Children.Clear();
+                int sel;
+                if (!_slotSel.TryGetValue(selKey, out sel) || sel < 1 || sel > group.Slots.Count)
+                    sel = 1;
+                SlotDef slot = group.Slots[sel - 1];
+                Action<int> choose = n =>
+                {
+                    _slotSel[selKey] = n;
+                    draw();
+                };
+                FrameworkElement left = SlotsPicture(d, e, group, sel, choose) ?? SlotsList(group, sel, choose);
+                left.Margin = new Thickness(0, 0, 16, 0);
+                left.VerticalAlignment = VerticalAlignment.Top;
+                DockPanel.SetDock(left, Dock.Left);
+                body.Children.Add(left);
+
+                // 오른쪽 — 칸 이름과 지금 것, 항목 버튼
+                string picked = SlotPicks.Get(settings.Slots, group.Id, slot.Number);
+                SlotItem now = slot.Default;
+                foreach (SlotItem it in slot.Items)
+                    if (it.Key == picked)
+                        now = it;
+                var right = new StackPanel();
+                right.Children.Add(new TextBlock
+                {
+                    Text = string.Format(L("dash_slots_now"), slot.Name(Loc.Lang), now.Name(Loc.Lang)),
+                    Foreground = Fg,
+                    FontWeight = FontWeights.SemiBold,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 0, 0, 8),
+                });
+                var chips = new WrapPanel();
+                Action<string, string, bool> chip = (text, key, on) =>
+                {
+                    var b = (Button)MakeButton(text, () =>
+                    {
+                        string k = key == slot.Default.Key ? null : key;
+                        try
+                        {
+                            settings.Slots = SlotPicks.Set(settings.Slots, group.Id, slot.Number, k);
+                            _plugin.SaveSettings();
+                            FileLog.Info("자유 칸: " + group.Id + "." + slot.Number + " = " + (k ?? "기본값"));
+                        }
+                        catch (Exception ex)
+                        {
+                            FileLog.Error("자유 칸 저장 실패", ex);
+                        }
+                        label();
+                        draw();
+                    }, on);
+                    b.MinWidth = 0;
+                    b.Margin = new Thickness(0, 0, 6, 6);
+                    chips.Children.Add(b);
+                };
+                chip(string.Format(L("dash_slots_default"), slot.Default.Name(Loc.Lang)), slot.Default.Key, now == slot.Default);
+                foreach (SlotItem it in slot.Items)
+                    if (it != slot.Default)
+                        chip(it.Name(Loc.Lang), it.Key, it == now);
+                right.Children.Add(chips);
+                body.Children.Add(right);
+            };
+            draw();
+            label();
+            return panel;
+        }
+
+        /// <summary>
+        /// 대시 그림 위에 칸 테두리 — 고른 칸은 굵은 라임에 옅은 채움, 나머지는 점선. 누르면 그 칸을 고른다.
+        /// 그림이 아직 없거나 칸 자리를 모르면 null.
+        /// </summary>
+        private FrameworkElement SlotsPicture(DashController d, DashEntry e, SlotGroup group, int sel, Action<int> choose)
+        {
+            if (e.SlotRects == null || e.Shot == null)
+                return null;
+            ImageSource img = ShotImage(d, e.Shot);
+            var bmp = img as System.Windows.Media.Imaging.BitmapSource;
+            if (bmp == null || bmp.PixelWidth <= 0)
+                return null;
+            double w = SlotsPicW, h = w * bmp.PixelHeight / bmp.PixelWidth;
+            var canvas = new Canvas { Width = w, Height = h, Background = NsTheme.Ground, ClipToBounds = true };
+            var image = new Image { Source = img, Width = w, Height = h, Stretch = Stretch.Fill };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+            canvas.Children.Add(image);
+            var fill = new SolidColorBrush(Color.FromArgb(0x38, 0xC8, 0xF0, 0x00));
+            fill.Freeze();
+            for (int i = 0; i < e.SlotRects.Count; i++)
+            {
+                SlotRect r = e.SlotRects[i];
+                int n = i + 1;
+                bool on = n == sel;
+                const double pad = 3;
+                var box = new System.Windows.Shapes.Rectangle
+                {
+                    Width = r.W * w + 2 * pad,
+                    Height = r.H * h + 2 * pad,
+                    Stroke = Accent,
+                    StrokeThickness = on ? 2.5 : 1.5,
+                    StrokeDashArray = on ? null : new DoubleCollection { 3, 2 },
+                    Fill = on ? fill : Brushes.Transparent,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                };
+                Canvas.SetLeft(box, r.X * w - pad);
+                Canvas.SetTop(box, r.Y * h - pad);
+                box.MouseLeftButtonUp += (s, ev) => choose(n);
+                AutomationProperties.SetName(box, group.Slots[i].Name(Loc.Lang));
+                Tip(box, group.Slots[i].Name(Loc.Lang));
+                canvas.Children.Add(box);
+                var tag = new TextBlock
+                {
+                    Text = n.ToString(CultureInfo.InvariantCulture),
+                    Foreground = Brushes.Black,
+                    Background = Accent,
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Padding = new Thickness(4, 0, 4, 0),
+                    IsHitTestVisible = false,
+                };
+                Canvas.SetLeft(tag, r.X * w - pad);
+                Canvas.SetTop(tag, r.Y * h - pad);
+                canvas.Children.Add(tag);
+            }
+            return canvas;
+        }
+
+        /// <summary>그림을 못 쓸 때 — 칸 이름 버튼을 세로로. 고른 칸은 주 버튼.</summary>
+        private FrameworkElement SlotsList(SlotGroup group, int sel, Action<int> choose)
+        {
+            var list = new StackPanel { MinWidth = 140 };
+            foreach (SlotDef sd in group.Slots)
+            {
+                int n = sd.Number;
+                var b = (Button)MakeButton(sd.Name(Loc.Lang), () => choose(n), n == sel);
+                b.Margin = new Thickness(0, 0, 0, 6);
+                list.Children.Add(b);
+            }
+            return list;
+        }
+
+        /// <summary>자유 칸 그림의 폭 — 카드 그림(ShotImage)을 그대로 쓰므로 그 해상도(ShotW×2) 안에서.</summary>
+        private const double SlotsPicW = 420;
 
         /// <summary>카드의 버튼 줄 — 소개 아래, 왼쪽부터.</summary>
         private static StackPanel CardButtons() => new StackPanel

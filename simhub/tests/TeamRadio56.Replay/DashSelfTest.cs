@@ -33,6 +33,7 @@ namespace TeamRadio56.Replay
                 Section("MOZA 목록과 짝", MozaCatalog);
                 Section("LED 프로파일 목록", LedsCatalog);
                 Section("기기별 판 (variants)", Variants);
+                Section("자유 칸 (slots) — 목록과 고른 것", Slots);
                 if (samplePath != null)
                     Section("사이트가 내는 목록 사본 (" + Path.GetFileName(samplePath) + ")", () => Sample(samplePath));
                 Section("설치 — 새로, 같은 것 다시, 바뀐 파일만", Install);
@@ -151,6 +152,61 @@ namespace TeamRadio56.Replay
             Check(c.Skipped.Any(s => s.StartsWith("other-host:")) && c.Skipped.Any(s => s.StartsWith("http:")),
                   "다른 호스트·다른 scheme 의 파일 주소는 뺌");
             Check(c.Skipped.Any(s => s.StartsWith("dup:") && s.Contains("겹침")), "폴더가 겹치면(대소문자 무시) 뒤의 것을 뺌");
+        }
+
+        private static void Slots()
+        {
+            string slots = ",\"slots\":{\"items\":[{\"key\":\"tc\",\"name\":{\"ko\":\"TC 단계\",\"en\":\"TC level\"}},"
+                + "{\"key\":\"fuel\",\"name\":{\"ko\":\"연료\",\"en\":\"Fuel\"}},{\"key\":\"BAD\"},{\"key\":\"clock\"}],"
+                + "\"groups\":[{\"id\":\"g\",\"slots\":[{\"name\":{\"ko\":\"아래 1\",\"en\":\"Bottom 1\"},\"default\":\"tc\"},"
+                + "{\"name\":{\"ko\":\"아래 2\"},\"default\":\"fuel\",\"items\":[\"fuel\",\"nope\"]}],"
+                + "\"items\":[\"tc\",\"fuel\",\"clock\",\"nope\"]},"
+                + "{\"id\":\"bad\",\"slots\":[{\"default\":\"nope\"}],\"items\":[\"tc\"]}]}";
+            string json = "{\"format\":1,\"dashboards\":[" + Entry("a", "A", ShaA, extra: ",\"slots\":\"g\"") + ","
+                          + Entry("b", "B", ShaB, extra: ",\"slots\":\"bad\"") + "]" + slots + "}";
+            DashCatalog c = DashCatalog.Parse(json, CatalogUrl);
+            Check(c.Entries.Count == 2, "자유 칸이 이상해도 대시는 남음");
+            SlotGroup g = c.Entries[0].Slots;
+            Check(g != null && g.Id == "g" && g.Slots.Count == 2, "묶음 g: 칸 둘");
+            if (g != null)
+            {
+                Check(g.Slots[0].Number == 1 && g.Slots[0].Default.Key == "tc" && g.Slots[0].Items.Select(i => i.Key).SequenceEqual(new[] { "tc", "fuel", "clock" }),
+                      "칸 1: 기본값 tc, 모르는 항목(nope)은 빼고 목록 순서대로 (key 이상한 항목도 뺌)");
+                Check(g.Slots[1].Items.Count == 1 && g.Slots[1].Items[0].Key == "fuel" && g.Slots[1].Name("en") == "아래 2",
+                      "칸 2: 칸 자신의 items 만, en 이름이 없으면 ko");
+                Check(g.Slots[0].Items[2].Name("ko") == "clock", "이름 없는 항목은 key 로");
+            }
+            Check(c.Entries[1].Slots == null && c.Skipped.Any(x => x.Contains("bad")), "기본값이 이상한 묶음은 빼고, 그 묶음을 적은 대시는 자유 칸 없이");
+            Check(DashCatalog.Parse(Cat(Entry("a", "A", ShaA, extra: ",\"slots\":\"g\"")), CatalogUrl).Entries[0].Slots == null,
+                  "목록에 slots 가 없으면 자유 칸 없음");
+
+            Check(SlotPicks.Get("", "wheel", 1) == null && SlotPicks.Get(null, "wheel", 1) == null, "빈 값 → 기본값");
+            string p = SlotPicks.Set("", "wheel", 2, "fuel");
+            p = SlotPicks.Set(p, "wheel-mini", 1, "bb");
+            Check(p == "wheel.2=fuel;wheel-mini.1=bb", "적은 순서대로 (" + p + ")");
+            Check(SlotPicks.Get(p, "wheel", 2) == "fuel" && SlotPicks.Get(p, "wheel-mini", 1) == "bb" && SlotPicks.Get(p, "wheel", 1) == null,
+                  "칸별로 읽음 (wheel.1 과 wheel-mini.1 은 다른 칸)");
+            p = SlotPicks.Set(p, "wheel", 2, "tyref");
+            Check(p == "wheel-mini.1=bb;wheel.2=tyref", "같은 칸을 다시 고르면 바꿈 (" + p + ")");
+            Check(SlotPicks.Set(p, "wheel-mini", 1, null) == "wheel.2=tyref", "null → 그 칸을 지움 (기본값)");
+            Check(SlotPicks.Set("junk;wheel.1=fuel;x.y=z;duo.2=BAD", "duo", 1, "pos") == "wheel.1=fuel;duo.1=pos",
+                  "이상한 조각은 버림");
+            bool threw = false;
+            try { SlotPicks.Set("", "wheel", 1, "a=b"); } catch (ArgumentException) { threw = true; }
+            Check(threw, "이상한 항목 key 는 거부");
+
+            // 칸 자리 (slot_rects) — 칸 수와 같고 0~1 안일 때만
+            string rectsOk = ",\"slot_rects\":[[0,0.5,0.25,0.25],[0.5,0.5,0.25,0.25]]";
+            string rectsShort = ",\"slot_rects\":[[0,0.5,0.25,0.25]]";
+            string rectsOut = ",\"slot_rects\":[[0,0.5,0.25,0.25],[0.9,0.5,0.25,0.25]]";
+            string j2 = "{\"format\":1,\"dashboards\":[" + Entry("a", "A", ShaA, extra: ",\"slots\":\"g\"" + rectsOk) + ","
+                        + Entry("b", "B", ShaB, extra: ",\"slots\":\"g\"" + rectsShort) + ","
+                        + Entry("c", "C", ShaA, extra: ",\"slots\":\"g\"" + rectsOut) + "]" + slots + "}";
+            DashCatalog c2 = DashCatalog.Parse(j2, CatalogUrl);
+            Check(c2.Entries.Count == 3 && c2.Entries.All(e => e.Slots != null), "칸 자리가 이상해도 자유 칸은 남음");
+            Check(c2.Entries[0].SlotRects != null && c2.Entries[0].SlotRects.Count == 2 && c2.Entries[0].SlotRects[1].X == 0.5,
+                  "칸 자리 둘 읽음");
+            Check(c2.Entries[1].SlotRects == null && c2.Entries[2].SlotRects == null, "개수가 다르거나 그림 밖이면 칸 자리 없음 (목록으로)");
         }
 
         private static void LedsCatalog()
@@ -322,6 +378,15 @@ namespace TeamRadio56.Replay
                       e.Slug + ": 카드 그림 " + e.Shot?.Url);
             foreach (MozaEntry m in c.Moza)
                 Check(m.Shot != null && m.Shot.Url.AbsolutePath.EndsWith(".png"), m.Slug + ": MOZA 카드 그림 " + m.Shot?.Url);
+            // 자유 칸 (data/slots.json) — 사본의 Nightshift Wheel 은 크기별 판이 wheel, 310 Apex 판이 wheel-mini
+            Check(c.SlotGroups.Count >= 3 && c.Skipped.Count == 0, "사본에 자유 칸 묶음 셋 이상 (" + c.SlotGroups.Count + ")");
+            DashEntry wheelSlots = c.Entries.FirstOrDefault(e => e.Slots != null && e.Slots.Id == "wheel");
+            Check(wheelSlots != null && wheelSlots.Slots.Slots.Count == 5 && wheelSlots.Slots.Slots[0].Default.Key == "tc",
+                  "사본의 Wheel: 아래 다섯 칸, 첫 칸 기본값 TC");
+            Check(c.AllEntries.Any(e => e.Slots != null && e.Slots.Id == "wheel-mini" && e.VariantId == "800x268"),
+                  "사본의 310 Apex 판: 자기 칸 묶음 wheel-mini");
+            Check(c.AllEntries.Where(e => e.Slots != null).All(e => e.SlotRects != null && e.SlotRects.Count == e.Slots.Slots.Count),
+                  "사본의 자유 칸 대시는 모두 칸 자리가 있음");
             // 기기별 판 (meta.json variants) — 사본의 Nightshift Wheel 은 크기별 SimHub 판과 MOZA FSR2 판을 싣는다
             DashEntry multi = c.Entries.FirstOrDefault(e => e.Variants.Count > 0);
             Check(multi != null, "사본에 기기별 판이 있는 항목이 있음");
