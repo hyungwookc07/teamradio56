@@ -287,7 +287,7 @@ export PATH="$W/bin:$PATH" FAKE_STATE=$ST FAKE_REAL_GIT=$REAL_GIT GH_TOKEN=fake-
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset GITHUB_SHA GITHUB_OUTPUT GITHUB_STEP_SUMMARY GITHUB_REPOSITORY
 
-REPO=hyungwookc07/teamradio56
+REPO=hyungwookc07/nightshift
 FULL=$(sed -n 's/.*public const string Version = "\([^"]*\)".*/\1/p' \
     simhub/src/TeamRadio56.SimHub/Nightshift.cs | head -n1)
 NUM=$(grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' <<< "$FULL")
@@ -1670,7 +1670,7 @@ elif check == "publishtest":
     cond = str(t.get("if", ""))
     for need in ["needs.attest.result == 'success'", "needs.verify-artifact.result == 'success'",
                  "needs.preflight.outputs.test == 'true'", "needs.preflight.outputs.publish != 'true'",
-                 "github.repository == 'hyungwookc07/teamradio56'"]:
+                 "github.repository == 'hyungwookc07/nightshift'"]:
         if need not in cond:
             fail(f"publish-test 조건에 {need} 없음")
     for fn in ["always()", "failure()"]:
@@ -1782,8 +1782,8 @@ amutant "scan 검사 단계에 continue-on-error" '        shell: powershell
         timeout-minutes: 45' '        shell: powershell
         continue-on-error: true
         timeout-minutes: 45'
-amutant "publish 조건에 always()" "if: \${{ !inputs.dry_run && github.repository == 'hyungwookc07/teamradio56' }}" \
-    "if: \${{ always() && !inputs.dry_run && github.repository == 'hyungwookc07/teamradio56' }}"
+amutant "publish 조건에 always()" "if: \${{ !inputs.dry_run && github.repository == 'hyungwookc07/nightshift' }}" \
+    "if: \${{ always() && !inputs.dry_run && github.repository == 'hyungwookc07/nightshift' }}"
 amutant "publish가 scan 보고서를 받지 않음" '          name: teamradio56-audio-scan-${{ inputs.pack }}
           path: dist/audio-scan' '          name: teamradio56-audio-scan-${{ inputs.pack }}
           path: dist/other'

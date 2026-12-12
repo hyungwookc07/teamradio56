@@ -32,7 +32,7 @@ LMU 1.2부터는 게임이 직접 공유 메모리로 데이터를 내줘요. te
 
 ## 2. teamradio56 플러그인 설치
 
-1. [최신 릴리스](https://github.com/hyungwookc07/teamradio56/releases/latest)에서
+1. [최신 릴리스](https://github.com/hyungwookc07/nightshift/releases/latest)에서
    `teamradio56-plugin-x.y.z.zip`만 받으면 돼요. 다른 파일은 필요 없고, 음성 팩은
    플러그인 안에서 받아요. 압축을 풀면 DLL이 두 개 있어요.
    - `Nightshift.Core.dll`
@@ -154,7 +154,7 @@ Microsoft Defender로 검사한 결과도 함께 적혀 있어요. (예전 릴�
 만든 파일인지도 확인할 수 있어요. **Verification succeeded!**가 나오면 돼요.
 
 ```
-gh attestation verify teamradio56-plugin-x.y.z.zip -R hyungwookc07/teamradio56
+gh attestation verify teamradio56-plugin-x.y.z.zip -R hyungwookc07/nightshift
 ```
 
 ## 선택: rF2 공유 메모리 플러그인
@@ -229,7 +229,7 @@ gh attestation verify teamradio56-plugin-x.y.z.zip -R hyungwookc07/teamradio56
 | 업데이트 뒤 플러그인이 안 뜸 | SimHub을 끄고 SimHub 폴더의 `teamradio56_backup.txt`를 열어, 줄마다 오른쪽 파일을 지우고 왼쪽 파일을 오른쪽 이름으로 바꾸기. 또는 이전 릴리스 DLL 복사 |
 
 그래도 안 되면 설정 화면의 **[로그 열기]**로 `teamradio56.log`를 열어
-[GitHub 이슈](https://github.com/hyungwookc07/teamradio56/issues)에 첨부해 주세요.
+[GitHub 이슈](https://github.com/hyungwookc07/nightshift/issues)에 첨부해 주세요.
 클래스 이름을 이상하게 부르면 로그의 `클래스 진단:` 줄을, 콜이 소리 없이 나가면
 `[무음]` 줄을 같이 붙여 주시면 원인을 찾기 쉬워요.
 

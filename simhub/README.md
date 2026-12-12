@@ -166,7 +166,7 @@ dotnet build -c Release -p:SimHubPath="D:\SimHub"
 
 - 릴리스마다 붙는 `teamradio56-release.txt`(버전, zip 이름, sha256)를
   `https://simracing-utils.pages.dev/nightshift/releases/latest/download/` 에서 받는다 (사이트가
-  `https://github.com/hyungwookc07/teamradio56/releases/latest/download/` 로 넘긴다. 0.20.x 까지는 GitHub
+  `https://github.com/hyungwookc07/nightshift/releases/latest/download/` 로 넘긴다. 0.20.x 까지는 GitHub
   주소를 바로 썼다). GitHub API·로그인을 쓰지 않으므로 호출 제한도 없다. zip·음성 팩도 같은 식으로
   `…/nightshift/releases/download/<태그>/<파일>` → GitHub 릴리스.
 - 플러그인: zip 받기 → **sha256 검증** → 두 DLL이 다 있는지 확인 → 작업 폴더에 풀기 →
@@ -505,7 +505,7 @@ Actions를 쓸 수 없을 때. 필요한 것: .NET SDK 8, 실제 SimHub, 있으�
 새 릴리스 페이지와 결과 폴더를 열고 올릴 파일을 안내한다 ("Set as the latest release" 켠 채).
 Actions는 같은 스크립트를 `-Ci`(멈춤·게시 없음, `-OutDir`·`-MetaDir`·`-ExpectTag`·`-NotesFile`)로 부른다.
 
-게시 후 확인: `https://github.com/hyungwookc07/teamradio56/releases/latest/download/teamradio56-release.txt`
+게시 후 확인: `https://github.com/hyungwookc07/nightshift/releases/latest/download/teamradio56-release.txt`
 가 새 버전을 보여주는지, 그리고 SimHub에서 [업데이트 확인].
 
 ### 매니페스트 형식 (`teamradio56-release.txt`)
@@ -531,7 +531,7 @@ UTF-8 `key=value` 줄, `#` 주석, 모르는 키는 무시 (뒤 버전이 키를
   `latest`가 이전 릴리스로 돌아간다 (`audio-*` 음성 팩 릴리스는 지우지 말 것).
   같은 버전으로 다시 내려면 **태그까지** 지운다 — 웹에서 릴리스만 지우면 태그가 남고,
   다시 만든 릴리스가 그 태그(예전 커밋)에 붙는다:
-  `gh release delete v<x.y.z> --repo hyungwookc07/teamradio56 --cleanup-tag`
+  `gh release delete v<x.y.z> --repo hyungwookc07/nightshift --cleanup-tag`
   (이미 릴리스만 지웠으면 `git push origin :refs/tags/v<x.y.z>`). 남아 있으면 스크립트가 멈춘다.
   Actions로 다시 낼 때도 같다 — 태그를 지운 뒤 다시 push한다. 화면에서 만든 빈 릴리스면 그
   릴리스와 태그를 함께 지우고 다시 만든다 (태그만 지우면 릴리스가 초안으로 남는다).

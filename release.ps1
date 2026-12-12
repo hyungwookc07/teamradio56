@@ -41,7 +41,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$Repo = "hyungwookc07/teamradio56"
+$Repo = "hyungwookc07/nightshift"
 $RepoUrl = "https://github.com/$Repo"
 $ManifestName = "teamradio56-release.txt"
 $DllNames = @("Nightshift.Core.dll", "Nightshift.SimHub.dll")

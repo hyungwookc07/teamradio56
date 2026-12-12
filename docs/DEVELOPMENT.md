@@ -59,7 +59,7 @@ python speech_ko.py --pack                             # 합성 입력 읽기 �
 ### 설치
 
 ```bat
-git clone https://github.com/hyungwookc07/teamradio56.git
+git clone https://github.com/hyungwookc07/nightshift.git
 cd teamradio56
 pip install pipenv
 pipenv install
@@ -331,7 +331,7 @@ attest(`attest-check.sh files`), publish(`publish-release.sh`)가 각각 보고�
 엔진·서명 버전·서명 시각과 자체 시험, 매니페스트가 가리키는 음성 팩(`audio-<pack>`의 zip 수)도 같은
 검사를 거쳤다는 줄, 사용자가 확인하는 법 (PowerShell
 `Get-FileHash .\teamradio56-plugin-<버전>.zip -Algorithm SHA256`,
-`gh attestation verify teamradio56-plugin-<버전>.zip -R hyungwookc07/teamradio56`). 이어받기에서 화면에
+`gh attestation verify teamradio56-plugin-<버전>.zip -R hyungwookc07/nightshift`). 이어받기에서 화면에
 쓴 본문은 그 아래에 남는다. 같은 절을 verify-artifact 실행 요약에서 미리 볼 수 있다 (dry run 포함).
 
 `release-flow-check.sh`는 이 흐름을 가짜 gh로 돌리고(보고서 없음·깨끗하지 않음·자체 시험 없음·sha256
@@ -371,10 +371,10 @@ attest(`attest-check.sh files`), publish(`publish-release.sh`)가 각각 보고�
    매니페스트가 사용자를 그 팩으로 보낸다 (공개 전 검사 뒤 서명이 바뀌었거나, 공개 전 검사가 생기기 전에
    낸 팩 — `kokoro-v017`까지). Re-run은 팩을 거둬들이지
    않는다. 판단이 설 때까지 팩을 숨긴다:
-   `gh release edit audio-<pack> --repo hyungwookc07/teamradio56 --draft=true`. 그동안 플러그인 안의 팩
+   `gh release edit audio-<pack> --repo hyungwookc07/nightshift --draft=true`. 그동안 플러그인 안의 팩
    설치·업데이트는 실패하고(이미 설치한 사용자는 그대로), main에서 내는 릴리스는 preflight가 "초안"으로
    거부한다 — 해결 전에는 릴리스하지 않는다.
-   - 오탐으로 확인되고 서명이 고쳐지면 `gh release edit audio-<pack> --repo hyungwookc07/teamradio56
+   - 오탐으로 확인되고 서명이 고쳐지면 `gh release edit audio-<pack> --repo hyungwookc07/nightshift
      --draft=false --prerelease --latest=false`로 되살리고 Re-run failed jobs.
    - 오탐이 아니거나 기다릴 수 없으면 **새 팩 ID**로 다시 낸다: Actions → audio-pack을 main에서
      `pack=<다음 ID>`로 실행 (공개 전에 scan 잡을 거친다, 기술자는 main에 커밋) → 그 뒤 main에서 릴리스.
@@ -387,7 +387,7 @@ attest(`attest-check.sh files`), publish(`publish-release.sh`)가 각각 보고�
 
 ## 버전별 업데이트 메모 (플러그인)
 
-- **0.16** — 플러그인이 [GitHub 릴리스](https://github.com/hyungwookc07/teamradio56/releases)에서
+- **0.16** — 플러그인이 [GitHub 릴리스](https://github.com/hyungwookc07/nightshift/releases)에서
   직접 업데이트한다 (설정 화면 → **업데이트** → [업데이트 확인] → [플러그인 업데이트](끝나면 SimHub
   재시작) 또는 [음성 팩 업데이트]). 버튼을 누르기 전에는 아무것도 설치하지 않는다. 설정 화면에
   **업데이트** 절이 없는 0.15 이하(또는 소스 빌드)는 최신 릴리스(0.17 이상)를 한 번 손으로 설치한다

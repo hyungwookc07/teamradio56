@@ -40,7 +40,7 @@ permissions: {}
 # 직렬화는 게시 잡에만 건다 — 워크플로 전체에 걸면 대기 중인 태그 게시 실행이 뒤에 들어온
 # dry run에 밀려 취소된다 (그룹마다 대기 실행은 하나만 남는다)
 env:
-  REPO: hyungwookc07/teamradio56
+  REPO: hyungwookc07/nightshift
 # 명시한 bash는 -eo pipefail로 돈다 (기본 bash -e는 '| tee' 실패를 삼킨다)
 defaults:
   run:
@@ -327,7 +327,7 @@ jobs:
     needs: [preflight, verify-artifact, attest]
     if: >-
       ${{ !cancelled() && needs.verify-artifact.result == 'success' && needs.attest.result == 'success'
-      && needs.preflight.outputs.publish == 'true' && github.repository == 'hyungwookc07/teamradio56' }}
+      && needs.preflight.outputs.publish == 'true' && github.repository == 'hyungwookc07/nightshift' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
@@ -363,7 +363,7 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.verify-artifact.result == 'success' && needs.attest.result == 'success'
       && needs.preflight.outputs.test == 'true' && needs.preflight.outputs.publish != 'true'
-      && github.repository == 'hyungwookc07/teamradio56' }}
+      && github.repository == 'hyungwookc07/nightshift' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:

@@ -71,7 +71,7 @@ namespace TeamRadio56.Core.Update
         /// </summary>
         public const string DefaultReleasesUrl = "https://simracing-utils.pages.dev/nightshift/releases";
         /// <summary>파일이 실제로 있는 곳 — 사이트가 넘겨주는 대상.</summary>
-        public const string GitHubReleasesUrl = "https://github.com/hyungwookc07/teamradio56/releases";
+        public const string GitHubReleasesUrl = "https://github.com/hyungwookc07/nightshift/releases";
         public const string WorkDirName = "teamradio56_update";
         public static readonly TimeSpan CheckInterval = TimeSpan.FromDays(1);
 
