@@ -95,7 +95,7 @@ English: [README.md](README.md)
 
 **2. teamradio56**
 
-1. [최신 릴리스](https://github.com/hyungwookc07/teamradio56/releases/latest)에서
+1. [최신 릴리스](https://github.com/hyungwookc07/nightshift/releases/latest)에서
    `teamradio56-plugin-x.y.z.zip`만 받으면 돼요. 다른 파일은 필요 없고, 음성 팩은
    플러그인 안에서 받아요. zip 안에 `Nightshift.Core.dll`과
    `Nightshift.SimHub.dll` 두 파일이 들어 있어요.
@@ -213,7 +213,7 @@ SimHub 볼륨을 조절하세요.
 ## 업데이트
 
 Nightshift 플러그인은 SimHub 안에서 바로 업데이트할 수 있어요. 직접 내려받을 필요가 없어요.
-(새 버전은 [릴리스 페이지](https://github.com/hyungwookc07/teamradio56/releases)에 올라와요.)
+(새 버전은 [릴리스 페이지](https://github.com/hyungwookc07/nightshift/releases)에 올라와요.)
 
 - Nightshift 설정 화면의 **업데이트** 탭에서 **[업데이트 확인]**을 누르면, 지금
   버전과 최신 버전, 설치된 음성 팩과 최신 음성 팩, 변경 사항이 보여요.
@@ -342,7 +342,7 @@ SimHub을 끄고 SimHub 폴더의 `teamradio56_backup.txt`를 여세요. 줄마�
 이름을 오른쪽 이름으로 바꾸면 돼요. 아니면 이전 릴리스의 DLL 두 개를 복사해도 돼요.
 
 **문제 알리기.** **[로그 열기]**를 눌러 `teamradio56.log`(SimHub 폴더에 있어요)를
-[GitHub 이슈](https://github.com/hyungwookc07/teamradio56/issues)에 첨부해 주세요.
+[GitHub 이슈](https://github.com/hyungwookc07/nightshift/issues)에 첨부해 주세요.
 
 ---
 

@@ -47,7 +47,7 @@ on:
 permissions: {}
 # 직렬화는 게시 잡에만 — 워크플로 전체에 걸면 대기 중인 실행이 뒤에 들어온 실행에 밀려 취소된다
 env:
-  REPO: hyungwookc07/teamradio56
+  REPO: hyungwookc07/nightshift
   PACK: ${{ inputs.pack }}
   VOICE: ${{ inputs.voice || 'en-george' }}
   KOKORO_MODEL_SHA256: 7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5
@@ -329,7 +329,7 @@ jobs:
   # scan이 성공해야 돈다 (암묵적 success() — 조건에 상태 함수를 넣지 않는다)
   publish:
     needs: [pack, scan]
-    if: ${{ !inputs.dry_run && github.repository == 'hyungwookc07/teamradio56' }}
+    if: ${{ !inputs.dry_run && github.repository == 'hyungwookc07/nightshift' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release

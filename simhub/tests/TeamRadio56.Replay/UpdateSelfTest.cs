@@ -268,12 +268,12 @@ namespace TeamRadio56.Replay
                 "<!DOCTYPE html><html><body>Sign in to Wi-Fi</body></html>"), "HTML 응답(포털)");
             Throws(UpdateErrorKind.BadManifest, () => ReleaseManifest.Parse(""), "빈 응답");
 
-            var svc = new UpdateService(new FakeDownloader(), "https://github.com/hyungwookc07/teamradio56/releases/");
+            var svc = new UpdateService(new FakeDownloader(), "https://github.com/hyungwookc07/nightshift/releases/");
             Check(svc.LatestManifestUrl
-                  == "https://github.com/hyungwookc07/teamradio56/releases/latest/download/teamradio56-release.txt",
+                  == "https://github.com/hyungwookc07/nightshift/releases/latest/download/teamradio56-release.txt",
                   "latest 매니페스트 URL");
             Check(svc.AssetUrl("v0.16.0", "a.zip")
-                  == "https://github.com/hyungwookc07/teamradio56/releases/download/v0.16.0/a.zip", "자산 URL");
+                  == "https://github.com/hyungwookc07/nightshift/releases/download/v0.16.0/a.zip", "자산 URL");
             // 기본은 사이트 주소 — 사이트 워커가 같은 경로의 GitHub 릴리스로 넘긴다 (simrut public/_worker.js)
             var site = new UpdateService(new FakeDownloader());
             Check(site.LatestManifestUrl
@@ -282,7 +282,7 @@ namespace TeamRadio56.Replay
             Check(site.AssetUrl("audio-kokoro-v017", "teamradio56_kokoro_v017_1of8.zip")
                   == "https://simracing-utils.pages.dev/nightshift/releases/download/audio-kokoro-v017/teamradio56_kokoro_v017_1of8.zip",
                   "사이트 주소의 자산 URL (음성 팩도 같은 길)");
-            Check(UpdateService.GitHubReleasesUrl == "https://github.com/hyungwookc07/teamradio56/releases",
+            Check(UpdateService.GitHubReleasesUrl == "https://github.com/hyungwookc07/nightshift/releases",
                   "파일이 있는 곳 = GitHub 릴리스");
         }
 

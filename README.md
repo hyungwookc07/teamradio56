@@ -103,7 +103,7 @@ as well.
 **2. teamradio56**
 
 1. Download `teamradio56-plugin-x.y.z.zip` from the
-   [latest release](https://github.com/hyungwookc07/teamradio56/releases/latest).
+   [latest release](https://github.com/hyungwookc07/nightshift/releases/latest).
    That one file is all you need. You can ignore the other files, and the
    voice pack installs from inside the plugin. The zip contains two files: `Nightshift.Core.dll` and `Nightshift.SimHub.dll`.
    (Optional: the release notes list the zip's SHA-256 under "파일 검증" (file
@@ -234,7 +234,7 @@ AI-generated speech, pre-rendered with Supertone's Supertonic 3 (OpenRAIL-M).
 
 You can update the Nightshift plugin from inside SimHub. No need to download anything
 by hand. (New versions are published on the
-[Releases page](https://github.com/hyungwookc07/teamradio56/releases).)
+[Releases page](https://github.com/hyungwookc07/nightshift/releases).)
 
 - Open the Nightshift settings, go to the **Updates** tab and press
   **[Check for updates]**. You see your version and the latest one, your
@@ -394,7 +394,7 @@ are still written in Korean, even with the English settings screen.
 
 **Reporting a problem.** Press **[Open log]** and attach `teamradio56.log`
 (it lives in your SimHub folder) to a
-[GitHub issue](https://github.com/hyungwookc07/teamradio56/issues).
+[GitHub issue](https://github.com/hyungwookc07/nightshift/issues).
 
 ---
 
