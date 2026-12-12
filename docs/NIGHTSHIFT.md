@@ -113,6 +113,13 @@ simhub/src/
   MOZA 판처럼 **받아서 저장만** 한다(`MozaEntry.IsLeds`, 같은 `SaveMoza`) — 사용자가 SimHub 기기 설정의 LEDs 에서
   가져온다. SimHub 이 프로파일을 기기 설정 파일 안에 두고 실행 중에 다시 쓰므로 플러그인이 직접 넣지 않는다.
   Nightshift 시리즈만 Nightshift 쪽에 카드로 나온다.
+- **자유 칸은 `slots` 에** (0.24.0). simrut `data/slots.json` 을 목록 옆 `slots`(items: key·이름 ko/en, groups: id·칸마다
+  이름·기본 항목·고를 수 있는 항목)로 싣고, 자유 칸이 있는 SimHub 항목과 판은 묶음 id 를 `slots` 에 적는다(Wheel
+  `wheel`, 310 Apex 판 `wheel-mini`, Duo `duo`). 항목·판마다 `slot_rects`(칸 자리, 카드 그림 기준 0~1 의 x·y·w·h, 생성기 결과에서 catalog.mjs 가 뽑음)도 싣는다. 카드의 [칸 바꾸기]를 펼치면 카드 그림 위에 칸 테두리가 그려지고, 칸을 눌러 오른쪽 항목 버튼에서 고른다(칸 자리가 없거나 이상하면 칸 이름 버튼 목록). 고른 것은 설정
+  `Slots`(`SlotPicks`, "wheel.1=fuel;duo.2=best", 기본값과 같은 칸은 적지 않음)에 저장돼 SimHub 속성 `Nightshift.Slots`
+  로 나간다. 대시가 그 값을 읽어 칸의 캡션·숫자·색·경고 모서리를 바꾸므로 **다시 설치하지 않는다.** 값이 없거나(옛
+  플러그인, 플러그인 꺼짐) 모르는 항목이면 대시는 기본값을 띄운다. 항목의 바인딩 식은 simrut
+  `dashboards/nightshift-wheel/slots.mjs`. 이상한 묶음은 그것만 빼고, 그 묶음을 적은 대시는 자유 칸 없이 보인다.
 - **MOZA 판은 따로 `moza` 목록에.** 같은 모양의 MOZA Pit House 대시(`.mzdash`)는 `dashboards` 옆의 `moza` 에
   slug, 이름, 소개, 파일 주소, 페이지, 저장할 파일 이름(`file`), sha256, 크기, `series` 로 싣는다. 칸을 따로 둔 것은
   `dashboards` 의 항목을 전부 SimHub 대시로 설치하는 옛 플러그인이 MOZA 파일을 보지 않게 하려고다(모르는 칸은

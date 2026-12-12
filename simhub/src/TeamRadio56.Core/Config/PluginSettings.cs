@@ -78,6 +78,13 @@ namespace TeamRadio56.Core.Config
         /// <summary>마지막 확인 시각 (UTC 왕복 형식) — 확인 주기 계산용, 화면에서 편집하지 않는다.</summary>
         public string LastUpdateCheck { get; set; } = "";
 
+        // -- 대시보드 ----------------------------------------------------
+        /// <summary>
+        /// 대시의 자유 칸에 고른 항목 — "wheel.1=fuel;duo.2=best" (Dashboards.SlotPicks). SimHub 속성
+        /// Nightshift.Slots 로 그대로 나가 대시가 읽는다. 비우면 모든 칸이 기본값.
+        /// </summary>
+        public string Slots { get; set; } = "";
+
         /// <summary>수다스러움 프리셋 → 쿨다운 배율 (클수록 조용).</summary>
         public double CooldownScale
         {

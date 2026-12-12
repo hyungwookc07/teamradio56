@@ -68,7 +68,7 @@ namespace TeamRadio56.SimHub
     [PluginName("Nightshift")]
     public class Nightshift : IPlugin, IDataPlugin, IWPFSettingsV2
     {
-        public const string Version = "0.23.0-lite";
+        public const string Version = "0.24.0-lite";
 
         /// <summary>
         /// 플러그인이 무전 엔진을 실제로 돌리는 동안만 쥐는 이름 있는 뮤텍스.
@@ -836,6 +836,7 @@ namespace TeamRadio56.SimHub
             Expose(PropertyGroup.Data, "Car.Class", () => _data.CarClass);
             Expose(PropertyGroup.Data, "Fuel.Pct", () => _data.FuelPct);
             Expose(PropertyGroup.Data, "PitLimiter", () => _data.PitLimiter);
+            Expose(PropertyGroup.Data, "Slots", () => Settings != null ? Settings.Slots ?? "" : "");
             Expose(PropertyGroup.Overlay, "Spotter.Left", () => _overlay.SpotterLeft);
             Expose(PropertyGroup.Overlay, "Spotter.Right", () => _overlay.SpotterRight);
             Expose(PropertyGroup.Overlay, "Spotter.NearestAheadM", () => _overlay.NearestAheadM);
